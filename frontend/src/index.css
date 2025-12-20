@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ✅ Light Theme Variables */
+:root {
+  --bg: #f0f9ff; /* light blue */
+  --fg: #334155; /* softened text color (slate-700) */
+  --muted: #64748b;
+  --primary: #3b82f6;
+  --card: #ffffff;
+  --border: #e2e8f0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
