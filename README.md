@@ -1,3 +1,7 @@
+<<<<<<< HEAD
+=======
+
+>>>>>>> 07a4a34495af2c2f613a004ee7d2253f666f8796
 # RoyalStays
 
 Full-stack hotel management system (React + Node.js + PostgreSQL).
