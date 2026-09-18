@@ -10,34 +10,56 @@ export default function HotelDetails(){
   const [tab, setTab] = useState('foods')
 
   useEffect(()=>{
-    // If no hotel data provided via state, try to fetch basic details
     if(!hotelFromState && hotelId){
       (async()=>{
         try{
           const { data } = await axios.get('http://localhost:4000/api/customer/hotels')
           const found = data.find(h => String(h.hotel_id) === String(hotelId))
           if(found) setHotel(found)
-        }catch(e){ /* ignore for now */ }
+        }catch(e){}
       })()
     }
   },[hotelId])
 
   return (
-    <div className="space-y-3">
+    <div className="max-w-6xl mx-auto space-y-6">
+      {/* Header */}
       <div className="flex items-center justify-between">
-        <div className="font-medium">{hotel?.name || `Hotel #${hotelId}`}</div>
-        <div className="flex gap-2">
-          <button className={`rounded-md px-3 py-1.5 text-sm border ${tab==='foods' ? 'border-[var(--primary)] text-slate-900 bg-sky-50' : 'border-slate-300'}`} onClick={()=>setTab('foods')}>Foods</button>
-          <button className={`rounded-md px-3 py-1.5 text-sm border ${tab==='rooms' ? 'border-[var(--primary)] text-slate-900 bg-sky-50' : 'border-slate-300'}`} onClick={()=>setTab('rooms')}>Rooms</button>
+        <h1 className="text-xl font-semibold text-slate-800">
+          {hotel?.name || `Hotel #${hotelId}`}
+        </h1>
+
+        <div className="flex rounded-lg bg-slate-100 p-1">
+          {['foods','rooms'].map(t => (
+            <button
+              key={t}
+              onClick={()=>setTab(t)}
+              className={`px-4 py-1.5 text-sm rounded-md transition
+                ${tab===t
+                  ? 'bg-white text-indigo-600 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                }`}
+            >
+              {t === 'foods' ? 'Foods' : 'Rooms'}
+            </button>
+          ))}
         </div>
       </div>
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
+
+      {/* Content */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {tab==='foods' && <Foods hotel={{ hotel_id: hotel?.hotel_id }} />}
         {tab==='rooms' && <Rooms hotel={{ hotel_id: hotel?.hotel_id }} />}
       </div>
-      <div className="pt-2">
-        <Link to="/customer" className="text-sm text-sky-700 hover:underline">← Back to hotels</Link>
-      </div>
+
+      <Link
+        to="/customer"
+        aria-label="Back to hotels"
+        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white/70 backdrop-blur px-3 py-2 text-sm font-medium text-indigo-700 shadow-sm hover:bg-indigo-50 hover:border-indigo-300 transition"
+      >
+        <span>←</span>
+        <span>Back to hotels</span>
+      </Link>
     </div>
   )
 }
@@ -51,36 +73,64 @@ function Foods({ hotel }){
 
   useEffect(()=>{
     (async()=>{
-      const { data } = await axios.get(`http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/foods`)
+      const { data } = await axios.get(
+        `http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/foods`
+      )
       setFoods(data)
     })()
   },[hotel])
 
   const order = async()=>{
     const items = cart.map(c=>({ food_id: c.food_id, quantity: c.qty }))
-    const { data } = await axios.post(`http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/orders`, { user_id, items, pickup_method })
+    const { data } = await axios.post(
+      `http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/orders`,
+      { user_id, items, pickup_method }
+    )
     setCart([])
     navigate(`/customer/order/${data.order_id}`)
   }
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {foods.map(f=> (
-          <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1" key={f.food_id}>
-            <div className="font-medium">{f.food_name}</div>
-            <div className="text-sm text-slate-600">Rs. {f.price}</div>
-            <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100" onClick={()=>setCart([...cart, { ...f, qty:1 }])}>Add to cart</button>
+          <div
+            key={f.food_id}
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:shadow-md transition"
+          >
+            <div className="font-medium text-slate-800">{f.food_name}</div>
+            <div className="text-sm text-slate-500 mb-3">Rs. {f.price}</div>
+            <button
+              onClick={()=>setCart([...cart, { ...f, qty:1 }])}
+              className="w-full rounded-md bg-indigo-600 text-white px-3 py-2 text-sm hover:bg-indigo-700"
+            >
+              Add to cart
+            </button>
           </div>
         ))}
       </div>
-      <div className="rounded-lg border border-slate-200 bg-white p-3 flex flex-wrap items-center gap-3">
-        <div>Cart items: {cart.length}</div>
-        <select className="rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" value={pickup_method} onChange={e=>setPickup(e.target.value)}>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <div className="text-sm text-slate-700">
+          Cart items: <span className="font-medium">{cart.length}</span>
+        </div>
+
+        <select
+          value={pickup_method}
+          onChange={e=>setPickup(e.target.value)}
+          className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500"
+        >
           <option value="pickup">Pickup</option>
           <option value="delivery">Delivery</option>
         </select>
-        <button className="rounded-md bg-[var(--primary)] px-3 py-2 text-sm text-white hover:opacity-90 disabled:opacity-50" onClick={order} disabled={!cart.length}>Place Order</button>
+
+        <button
+          onClick={order}
+          disabled={!cart.length}
+          className="rounded-md bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          Place Order
+        </button>
       </div>
     </div>
   )
@@ -89,72 +139,96 @@ function Foods({ hotel }){
 function Rooms({ hotel }){
   const [rooms, setRooms] = useState([])
   const user_id = localStorage.getItem('user_id')
-  const [dates, setDates] = useState({ in:'2025-12-07', out:'2025-12-08' })
+  const [dates, setDates] = useState(() => {
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    return { in: today, out: today }
+  })
   const [openId, setOpenId] = useState(null)
-  const [checked, setChecked] = useState(false)
 
   const fetchRooms = async()=>{
-    const params = new URLSearchParams({ check_in: dates.in, check_out: dates.out }).toString()
-    const { data } = await axios.get(`http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/rooms?${params}`)
+    const params = new URLSearchParams({
+      check_in: dates.in,
+      check_out: dates.out
+    }).toString()
+
+    const { data } = await axios.get(
+      `http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/rooms?${params}`
+    )
     setRooms(data)
-    setChecked(true)
   }
 
   const book = async(room_id)=>{
-    const { data } = await axios.post(`http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/bookings`, { user_id, room_id, check_in: dates.in, check_out: dates.out })
-    // redirect to booking details
+    const { data } = await axios.post(
+      `http://localhost:4000/api/customer/hotel/${hotel.hotel_id}/bookings`,
+      { user_id, room_id, check_in: dates.in, check_out: dates.out }
+    )
     window.location.href = `/customer/booking/${data.booking_id}`
   }
 
-  const formatStatus = (s) => {
-    if(!s) return ''
-    return s
-      .toString()
-      .toLowerCase()
-      .replace(/_/g, ' ')
-      .replace(/\b\w/g, (c) => c.toUpperCase())
-  }
+  const formatStatus = s =>
+    s?.toLowerCase().replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-3 grid sm:grid-cols-2 gap-2 items-end">
-        <div className="space-y-1">
-          <label className="text-sm">Check-in</label>
-          <input className="w-full rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" type="date" value={dates.in} onChange={e=>setDates({...dates,in:e.target.value})} />
-        </div>
-        <div className="space-y-1">
-          <label className="text-sm">Check-out</label>
-          <input className="w-full rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" type="date" value={dates.out} onChange={e=>setDates({...dates,out:e.target.value})} />
-        </div>
-        <div className="sm:col-span-2 flex justify-end">
-          <button className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100" onClick={fetchRooms}>Check</button>
+    <div className="space-y-5">
+      {/* Date selector */}
+      <div className="grid sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        {['in','out'].map(t => (
+          <div key={t}>
+            <label className="text-sm text-slate-600">
+              {t === 'in' ? 'Check-in' : 'Check-out'}
+            </label>
+            <input
+              type="date"
+              value={dates[t]}
+              onChange={e=>setDates({...dates,[t]:e.target.value})}
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500"
+            />
+          </div>
+        ))}
+
+        <div className="sm:col-span-2 text-right">
+          <button
+            onClick={fetchRooms}
+            className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm hover:bg-slate-100"
+          >
+            Check Availability
+          </button>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+
+      {/* Rooms */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {rooms.map(r=> (
-          <div className="rounded-lg border border-slate-200 bg-white" key={r.room_id}>
-            <button className="w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-slate-50" onClick={()=>setOpenId(openId===r.room_id?null:r.room_id)}>
+          <div key={r.room_id} className="rounded-xl border border-slate-200 bg-white shadow-sm">
+            <button
+              onClick={()=>setOpenId(openId===r.room_id?null:r.room_id)}
+              className="w-full flex justify-between items-center px-4 py-3 text-sm hover:bg-slate-50"
+            >
               <span className="font-medium">Room {r.room_number}</span>
-              <span className="inline-flex items-center rounded-md border border-slate-300 px-2 py-1 text-xs uppercase tracking-wide">{formatStatus(r.status)}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs
+                ${r.status==='available'
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : 'bg-rose-100 text-rose-700'
+                }`}
+              >
+                {formatStatus(r.status)}
+              </span>
             </button>
+
             {openId===r.room_id && (
-              <div className="p-3 space-y-2 border-t border-slate-200 text-sm">
+              <div className="border-t border-slate-200 p-4 text-sm space-y-2">
                 <div>Bed: {r.bed_type}</div>
                 <div className="text-slate-600">Rs. {r.price}</div>
-                {r.status==='booked' && (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <div className="text-xs text-slate-500">Check-in</div>
-                      <div>{r.period_check_in ? new Date(r.period_check_in).toLocaleDateString('en-CA') : ''}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-slate-500">Check-out</div>
-                      <div>{r.period_check_out ? new Date(r.period_check_out).toLocaleDateString('en-CA') : ''}</div>
-                    </div>
-                  </div>
-                )}
-                <div className="flex justify-end">
-                  <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50" disabled={r.status!=='available'} onClick={()=>book(r.room_id)}>Book</button>
+
+                <div className="text-right">
+                  <button
+                    disabled={r.status!=='available'}
+                    onClick={()=>book(r.room_id)}
+                    className="rounded-md bg-indigo-600 px-4 py-1.5 text-white text-sm hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    Book
+                  </button>
                 </div>
               </div>
             )}

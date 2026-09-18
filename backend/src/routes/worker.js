@@ -18,6 +18,7 @@ router.get('/my-hotel/:userId', async (req, res) => {
 
 // View vacancies
 router.get('/vacancies', async (req, res) => {
+  await pool.query('DELETE FROM vacancies WHERE deadline IS NOT NULL AND deadline < CURRENT_DATE');
   const { rows } = await pool.query('SELECT v.*, h.name AS hotel_name FROM vacancies v JOIN hotels h ON v.hotel_id=h.hotel_id ORDER BY v.vacancy_id DESC');
   res.json(rows);
 });
@@ -26,6 +27,9 @@ router.get('/vacancies', async (req, res) => {
 router.post('/vacancies/:vacancyId/apply', async (req, res) => {
   const { vacancyId } = req.params;
   const { applicant_name, email, contact, preferred_shifts } = req.body;
+  await pool.query('DELETE FROM vacancies WHERE deadline IS NOT NULL AND deadline < CURRENT_DATE');
+  const { rows: existing } = await pool.query('SELECT vacancy_id FROM vacancies WHERE vacancy_id=$1 LIMIT 1', [vacancyId]);
+  if (!existing[0]) return res.status(404).json({ error: 'Vacancy not found or expired' });
   const { rows } = await pool.query('INSERT INTO applications (vacancy_id, applicant_name, email, contact, preferred_shifts) VALUES ($1,$2,$3,$4,$5) RETURNING *', [vacancyId, applicant_name, email, contact, preferred_shifts]);
   res.json(rows[0]);
 });

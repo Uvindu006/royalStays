@@ -21,6 +21,11 @@ export default function Vacancies(){
     setRole(''); setSalary(''); setShift(''); setQualifications(''); setDeadline(''); load()
   }
 
+  const formatDate = (value) => {
+    if (!value) return ''
+    return new Date(value).toLocaleDateString('en-CA')
+  }
+
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-medium">Vacancies</h3>
@@ -38,7 +43,7 @@ export default function Vacancies(){
             <div className="font-medium">{v.role}</div>
             <div className="inline-flex items-center rounded-md border border-slate-300 px-2 py-1 text-xs uppercase tracking-wide">Salary: {v.salary}</div>
             <div className="text-sm text-slate-700">Shift: {v.shift}</div>
-            <div className="text-sm text-slate-600">Deadline: {v.deadline?.slice(0,10)}</div>
+            <div className="text-sm text-slate-600">Deadline: {formatDate(v.deadline)}</div>
           </div>
         ))}
       </div>

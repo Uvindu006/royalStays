@@ -1,14 +1,38 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 
-export default function Payments(){
+function aggregateItems(items) {
+  const grouped = new Map()
+
+  for (const item of Array.isArray(items) ? items : []) {
+    const key = String(item.food_id ?? item.name ?? '')
+    const qty = Number(item.qty)
+    const price = Number(item.price)
+
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        name: item.name,
+        qty: 0,
+        price: 0,
+      })
+    }
+
+    const current = grouped.get(key)
+    current.qty += Number.isFinite(qty) ? qty : 1
+    current.price += Number.isFinite(price) ? price : 0
+  }
+
+  return Array.from(grouped.values())
+}
+
+export default function Payments() {
   const [tab, setTab] = useState('orders') // 'orders' | 'bookings'
   const [hotelId, setHotelId] = useState(null)
   const [orders, setOrders] = useState([])
   const [bookings, setBookings] = useState([])
 
-  useEffect(()=>{
-    (async()=>{
+  useEffect(() => {
+    (async () => {
       let hid = localStorage.getItem('hotel_id')
       if (!hid) {
         const uid = localStorage.getItem('user_id')
@@ -25,9 +49,9 @@ export default function Payments(){
         await loadData(hid)
       }
     })()
-  },[])
+  }, [])
 
-  const loadData = async(hid)=>{
+  const loadData = async (hid) => {
     try {
       const { data: o } = await axios.get(`http://localhost:4000/api/worker/hotel/${hid}/orders`)
       setOrders(o)
@@ -38,92 +62,145 @@ export default function Payments(){
     } catch {}
   }
 
-  const acceptOrder = async (order)=>{
+  const acceptOrder = async (order) => {
     await axios.put(`http://localhost:4000/api/worker/orders/${order.order_id}/accept`)
     await loadData(hotelId)
   }
-  const markPaid = async (paymentId)=>{
+  const markPaid = async (paymentId) => {
     await axios.put(`http://localhost:4000/api/worker/payments/${paymentId}/paid`)
     await loadData(hotelId)
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-medium">Payments</h3>
+    <div className="space-y-6">
+
+      {/* Header & Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-xl font-semibold text-gray-900">Payments</h3>
         <div className="flex gap-2">
-          <button className={`rounded-md border border-[var(--border)] px-3 py-1.5 text-sm ${tab==='orders'?'bg-[#0e1426]':''}`} onClick={()=>setTab('orders')}>Orders</button>
-          <button className={`rounded-md border border-[var(--border)] px-3 py-1.5 text-sm ${tab==='bookings'?'bg-[#0e1426]':''}`} onClick={()=>setTab('bookings')}>Bookings</button>
+          <TabButton active={tab === 'orders'} onClick={() => setTab('orders')}>Orders</TabButton>
+          <TabButton active={tab === 'bookings'} onClick={() => setTab('bookings')}>Bookings</TabButton>
         </div>
       </div>
 
-      {tab==='orders' && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {orders.map(o=> (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-2" key={o.order_id}>
-              <div className="flex items-center justify-between">
-                <div className="font-medium">Order #{o.order_id}</div>
-                <span className="text-xs uppercase border border-[var(--border)] rounded px-2 py-1">{o.status}</span>
-              </div>
-              <div className="text-sm">Total: Rs. {o.total_amount}</div>
-              <div className="text-xs opacity-70">Method: {o.pickup_method}</div>
-              <div className="text-xs opacity-70">Items:</div>
-              <ul className="text-sm list-disc pl-5 space-y-1">
-                {Array.isArray(o.items) && o.items.map((it, idx)=> (
+      {/* Orders Tab */}
+      {tab === 'orders' && (
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {orders.map(o => (
+            <Card key={o.order_id}>
+              <CardHeader title={`Order #${o.order_id}`} status={o.status} />
+              <div className="text-sm text-gray-700">Total: Rs. {o.total_amount}</div>
+              <div className="text-xs text-gray-500">Method: {o.pickup_method}</div>
+              <div className="text-xs text-gray-500">Items:</div>
+              <ul className="list-disc list-inside text-sm space-y-1">
+                {aggregateItems(o.items).map((it, idx) => (
                   <li key={idx}>{it.name} × {it.qty} — Rs. {it.price}</li>
                 ))}
               </ul>
-              <div className="flex justify-end gap-2 pt-2">
-                {o.status==='pending' && (
-                  <button className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm" onClick={()=>acceptOrder(o)}>Accept</button>
-                )}
-                {(o.status==='accepted' || o.payment_id) && (
-                  <button className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm text-white" onClick={async()=>{
-                    if (o.payment_id) {
-                      await markPaid(o.payment_id)
-                    } else {
+              <div className="flex justify-end gap-2 pt-3">
+                {o.status === 'pending' && <ActionButton onClick={() => acceptOrder(o)}>Accept</ActionButton>}
+                {(o.status === 'accepted' || o.payment_id) &&
+                  <PrimaryButton onClick={async () => {
+                    if (o.payment_id) await markPaid(o.payment_id)
+                    else {
                       await axios.put(`http://localhost:4000/api/worker/orders/${o.order_id}/paid`)
                       await loadData(hotelId)
                     }
-                  }}>Paid</button>
-                )}
+                  }}>Paid</PrimaryButton>}
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
 
-      {tab==='bookings' && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {bookings.map(b=> (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 space-y-2" key={b.booking_id}>
-              <div className="flex items-center justify-between">
-                <div className="font-medium">Booking #{b.booking_id}</div>
-                <span className="text-xs uppercase border border-[var(--border)] rounded px-2 py-1">{b.status}</span>
-              </div>
-              <div className="text-sm">Room: {b.room_id}</div>
-              <div className="text-sm">Amount: Rs. {b.total_amount}</div>
-              <div className="text-xs opacity-70">Check-in: {b.check_in ? new Date(b.check_in).toLocaleDateString('en-CA') : ''}</div>
-              <div className="text-xs opacity-70">Check-out: {b.check_out ? new Date(b.check_out).toLocaleDateString('en-CA') : ''}</div>
-              <div className="flex justify-end gap-2 pt-2">
-                {b.status==='pending' && (
-                  <button className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm" onClick={async()=>{ await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/accept`); await loadData(hotelId) }}>Accept</button>
-                )}
-                {(b.status==='accepted' || b.payment_id) && (
-                  <button className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm text-white" onClick={async()=>{
-                    if (b.payment_id) {
-                      await markPaid(b.payment_id)
-                    } else {
+      {/* Bookings Tab */}
+      {tab === 'bookings' && (
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {bookings.map(b => (
+            <Card key={b.booking_id}>
+              <CardHeader title={`Booking #${b.booking_id}`} status={b.status} />
+              <div className="text-sm text-gray-700">Room: {b.room_id}</div>
+              <div className="text-sm text-gray-700">Amount: Rs. {b.total_amount}</div>
+              <div className="text-xs text-gray-500">Check-in: {b.check_in ? new Date(b.check_in).toLocaleDateString('en-CA') : ''}</div>
+              <div className="text-xs text-gray-500">Check-out: {b.check_out ? new Date(b.check_out).toLocaleDateString('en-CA') : ''}</div>
+              <div className="flex justify-end gap-2 pt-3">
+                {b.status === 'pending' && <ActionButton onClick={async () => { await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/accept`); await loadData(hotelId) }}>Accept</ActionButton>}
+                {(b.status === 'accepted' || b.payment_id) &&
+                  <PrimaryButton onClick={async () => {
+                    if (b.payment_id) await markPaid(b.payment_id)
+                    else {
                       await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/paid`)
                       await loadData(hotelId)
                     }
-                  }}>Paid</button>
-                )}
+                  }}>Paid</PrimaryButton>}
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
+
     </div>
+  )
+}
+
+// Reusable components
+function TabButton({ active, children, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`px-4 py-2 rounded-lg text-sm font-medium border transition
+        ${active
+          ? 'bg-blue-600 text-white border-blue-600'
+          : 'bg-white text-gray-700 border-slate-300 hover:bg-gray-100'}
+      `}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Card({ children }) {
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 hover:shadow-md transition space-y-2">
+      {children}
+    </div>
+  )
+}
+
+function CardHeader({ title, status }) {
+  const statusColors = {
+    pending: 'bg-yellow-100 text-yellow-700',
+    accepted: 'bg-blue-100 text-blue-700',
+    paid: 'bg-green-100 text-green-700',
+  }
+  return (
+    <div className="flex items-center justify-between mb-2">
+      <div className="font-medium text-gray-900">{title}</div>
+      <span className={`px-3 py-1 text-xs font-semibold rounded-full uppercase ${statusColors[status] || 'bg-slate-100 text-slate-700'}`}>
+        {status}
+      </span>
+    </div>
+  )
+}
+
+function ActionButton({ children, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm hover:bg-slate-50 transition"
+    >
+      {children}
+    </button>
+  )
+}
+
+function PrimaryButton({ children, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition"
+    >
+      {children}
+    </button>
   )
 }

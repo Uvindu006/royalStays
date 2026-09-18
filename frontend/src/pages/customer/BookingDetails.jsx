@@ -54,7 +54,14 @@ export default function BookingDetails(){
           {booking.status==='pending' && (
             <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100" onClick={cancel}>Cancel</button>
           )}
-          <Link to="/customer" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100">Back to Hotels</Link>
+          <Link
+            to="/customer"
+            aria-label="Back to hotels"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white/70 backdrop-blur px-3 py-1.5 text-sm font-medium text-indigo-700 shadow-sm hover:bg-indigo-50 hover:border-indigo-300 transition"
+          >
+            <span>←</span>
+            <span>Back to hotels</span>
+          </Link>
         </div>
       </div>
     </div>

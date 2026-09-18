@@ -218,6 +218,7 @@ router.get('/hotel/:hotelId/vacancies', async (req, res) => {
   const { hotelId } = req.params;
   const hid = parseInt(hotelId, 10);
   if (!Number.isInteger(hid)) return res.status(400).json({ error: 'Invalid hotelId' });
+  await pool.query('DELETE FROM vacancies WHERE deadline IS NOT NULL AND deadline < CURRENT_DATE');
   const { rows } = await pool.query('SELECT * FROM vacancies WHERE hotel_id=$1 ORDER BY vacancy_id DESC', [hid]);
   res.json(rows);
 });

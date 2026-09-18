@@ -5,24 +5,29 @@ export default function Foods() {
   const [foods, setFoods] = useState([])
   const [hotelId, setHotelId] = useState(null)
 
-  useEffect(() => {
-    (async () => {
-      let hid = localStorage.getItem('hotel_id')
-      if (!hid) {
-        const uid = localStorage.getItem('user_id')
-        if (uid) {
-          const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
-          if (data.hotel_id) {
-            hid = String(data.hotel_id)
-            localStorage.setItem('hotel_id', hid)
-          }
+  const load = async () => {
+    let hid = localStorage.getItem('hotel_id')
+    if (!hid) {
+      const uid = localStorage.getItem('user_id')
+      if (uid) {
+        const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
+        if (data.hotel_id) {
+          hid = String(data.hotel_id)
+          localStorage.setItem('hotel_id', hid)
         }
       }
-      if (hid) {
-        setHotelId(hid)
-        const { data } = await axios.get(`http://localhost:4000/api/owner/hotel/${hid}/foods`)
-        setFoods(data)
-      }
+    }
+
+    if (hid) {
+      setHotelId(hid)
+      const { data } = await axios.get(`http://localhost:4000/api/owner/hotel/${hid}/foods`)
+      setFoods(data)
+    }
+  }
+
+  useEffect(() => {
+    (async () => {
+      await load()
     })()
   }, [])
 
@@ -31,7 +36,13 @@ export default function Foods() {
       `http://localhost:4000/api/worker/foods/${f.food_id}/status`,
       { status }
     )
-    load()
+
+    // Update UI immediately after successful API response.
+    setFoods(prev =>
+      prev.map(item =>
+        item.food_id === f.food_id ? { ...item, status } : item
+      )
+    )
   }
 
   return (

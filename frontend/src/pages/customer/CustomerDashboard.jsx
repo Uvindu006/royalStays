@@ -2,9 +2,33 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 
+function aggregateItems(items) {
+  const grouped = new Map()
+
+  for (const item of Array.isArray(items) ? items : []) {
+    const key = String(item.food_id ?? item.name ?? '')
+    const qty = Number(item.qty)
+    const price = Number(item.price)
+
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        name: item.name,
+        qty: 0,
+        price: 0,
+      })
+    }
+
+    const current = grouped.get(key)
+    current.qty += Number.isFinite(qty) ? qty : 1
+    current.price += Number.isFinite(price) ? price : 0
+  }
+
+  return Array.from(grouped.values())
+}
+
 export default function CustomerDashboard(){
   const [hotels, setHotels] = useState([])
-  const [tab, setTab] = useState('hotels') // 'hotels' | 'orders' | 'bookings'
+  const [tab, setTab] = useState('hotels')
   const navigate = useNavigate()
 
   useEffect(()=>{
@@ -14,85 +38,77 @@ export default function CustomerDashboard(){
     })()
   },[])
 
-  function Rooms({ hotel }){
-    const [rooms, setRooms] = useState([])
-    const user_id = localStorage.getItem('user_id')
-    const [dates, setDates] = useState({ in:'2025-12-07', out:'2025-12-08' })
-    const [openId, setOpenId] = useState(null)
-    return (
-      <div className="space-y-4">
-        <div className="rounded-lg border border-slate-200 bg-white p-3 grid sm:grid-cols-2 gap-2 items-end">
-          <div className="space-y-1">
-            <label className="text-sm">Check-in</label>
-            <input className="w-full rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" type="date" value={dates.in} onChange={e=>setDates({...dates,in:e.target.value})} />
-          </div>
-          <div className="space-y-1">
-            <label className="text-sm">Check-out</label>
-            <input className="w-full rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" type="date" value={dates.out} onChange={e=>setDates({...dates,out:e.target.value})} />
-          </div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {rooms.map(r=> (
-            <div className="rounded-lg border border-slate-200 bg-white" key={r.room_id}>
-              <button className="w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-slate-50" onClick={()=>setOpenId(openId===r.room_id?null:r.room_id)}>
-                <span className="font-medium">Room {r.room_number}</span>
-                <span className="inline-flex items-center rounded-md border border-slate-300 px-2 py-1 text-xs uppercase tracking-wide">{formatStatus(r.status)}</span>
-              </button>
-              {openId===r.room_id && (
-                <div className="p-3 space-y-2 border-t border-slate-200 text-sm">
-                  <div>Bed: {r.bed_type}</div>
-                  <div className="text-slate-600">Rs. {r.price}</div>
-                  <div className="flex justify-end">
-                    <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50" disabled={r.status!=='available'} onClick={()=>book(r.room_id)}>Book</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
   const Orders = ()=>{
     const [orders, setOrders] = useState([])
+
     useEffect(()=>{
       (async()=>{
         const uid = localStorage.getItem('user_id')
         if (!uid) return
-        const { data } = await axios.get(`http://localhost:4000/api/customer/users/${uid}/orders`)
+        const { data } = await axios.get(
+          `http://localhost:4000/api/customer/users/${uid}/orders`
+        )
         setOrders(data)
       })()
     },[])
+
     const cancel = async(order)=>{
-      await axios.put(`http://localhost:4000/api/customer/orders/${order.order_id}/cancel`)
+      await axios.put(
+        `http://localhost:4000/api/customer/orders/${order.order_id}/cancel`
+      )
       const uid = localStorage.getItem('user_id')
-      const { data } = await axios.get(`http://localhost:4000/api/customer/users/${uid}/orders`)
+      const { data } = await axios.get(
+        `http://localhost:4000/api/customer/users/${uid}/orders`
+      )
       setOrders(data)
     }
+
+    const statusColor = s =>
+      s === 'pending'
+        ? 'bg-amber-100 text-amber-700'
+        : s === 'cancelled'
+        ? 'bg-rose-100 text-rose-700'
+        : 'bg-emerald-100 text-emerald-700'
+
     return (
-      <div className="space-y-4">
-        <div className="flex items-center">
-          <h2 className="text-xl font-semibold">My Orders</h2>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="space-y-5">
+        <h2 className="text-lg font-semibold text-slate-800">My Orders</h2>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {orders.map(o=> (
-            <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2" key={o.order_id}>
-              <div className="flex items-center justify-between">
+            <div
+              key={o.order_id}
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3"
+            >
+              <div className="flex justify-between items-center">
                 <div className="font-medium">Order #{o.order_id}</div>
-                <span className="text-xs uppercase border border-slate-300 rounded px-2 py-1">{o.status}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${statusColor(o.status)}`}>
+                  {o.status}
+                </span>
               </div>
-              <div className="text-sm">Total: Rs. {o.total_amount}</div>
-              <div className="text-xs opacity-70">Items:</div>
-              <ul className="text-sm list-disc pl-5 space-y-1">
-                {Array.isArray(o.items) && o.items.map((it, idx)=> (
-                  <li key={idx}>{it.name} × {it.qty} — Rs. {it.price}</li>
+
+              <div className="text-sm text-slate-700">
+                Total: <span className="font-medium">Rs. {o.total_amount}</span>
+              </div>
+
+              <ul className="text-sm text-slate-600 list-disc pl-5 space-y-1">
+                {aggregateItems(o.items).map((it, idx)=>(
+                    <li key={idx}>
+                      {it.name} × {it.qty} — Rs. {it.price}
+                    </li>
                 ))}
               </ul>
-              <div className="flex justify-end pt-2">
-                {o.status==='pending' && (
-                  <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100" onClick={()=>cancel(o)}>Cancel</button>
-                )}
-              </div>
+
+              {o.status === 'pending' && (
+                <div className="text-right">
+                  <button
+                    onClick={()=>cancel(o)}
+                    className="rounded-md border border-rose-300 text-rose-600 px-3 py-1.5 text-sm hover:bg-rose-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -102,41 +118,64 @@ export default function CustomerDashboard(){
 
   const Bookings = ()=>{
     const [bookings, setBookings] = useState([])
+    const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-CA') : '')
+
     useEffect(()=>{
       (async()=>{
         const uid = localStorage.getItem('user_id')
         if (!uid) return
-        const { data } = await axios.get(`http://localhost:4000/api/customer/users/${uid}/bookings`)
+        const { data } = await axios.get(
+          `http://localhost:4000/api/customer/users/${uid}/bookings`
+        )
         setBookings(data)
       })()
     },[])
-    const cancelBooking = async(booking)=>{
-      await axios.put(`http://localhost:4000/api/customer/bookings/${booking.booking_id}/cancel`)
+
+    const cancelBooking = async(b)=>{
+      await axios.put(
+        `http://localhost:4000/api/customer/bookings/${b.booking_id}/cancel`
+      )
       const uid = localStorage.getItem('user_id')
-      if (!uid) return
-      const { data } = await axios.get(`http://localhost:4000/api/customer/users/${uid}/bookings`)
+      const { data } = await axios.get(
+        `http://localhost:4000/api/customer/users/${uid}/bookings`
+      )
       setBookings(data)
     }
+
     return (
-      <div className="space-y-4">
-        <div className="flex items-center">
-          <h2 className="text-xl font-semibold">My Bookings</h2>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="space-y-5">
+        <h2 className="text-lg font-semibold text-slate-800">My Bookings</h2>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {bookings.map(b=> (
-            <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2" key={b.booking_id}>
-              <div className="flex items-center justify-between">
+            <div
+              key={b.booking_id}
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2"
+            >
+              <div className="flex justify-between items-center">
                 <div className="font-medium">Booking #{b.booking_id}</div>
-                <span className="text-xs uppercase border border-slate-300 rounded px-2 py-1">{b.status}</span>
+                <span className="rounded-full bg-indigo-100 text-indigo-700 px-2 py-0.5 text-xs">
+                  {b.status}
+                </span>
               </div>
-              <div className="text-sm">Room: {b.room_number}</div>
-              <div className="text-sm">Check-in: {b.check_in ? new Date(b.check_in).toLocaleDateString('en-CA') : ''}</div>
-              <div className="text-sm">Check-out: {b.check_out ? new Date(b.check_out).toLocaleDateString('en-CA') : ''}</div>
-              <div className="flex justify-end pt-2">
-                {b.status==='pending' && (
-                  <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100" onClick={()=>cancelBooking(b)}>Cancel</button>
-                )}
+
+              <div className="text-sm text-slate-700">
+                Room: {b.room_number}
               </div>
+              <div className="text-sm text-slate-600">
+                {fmt(b.check_in)} → {fmt(b.check_out)}
+              </div>
+
+              {b.status === 'pending' && (
+                <div className="text-right pt-2">
+                  <button
+                    onClick={()=>cancelBooking(b)}
+                    className="rounded-md border border-rose-300 text-rose-600 px-3 py-1.5 text-sm hover:bg-rose-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -145,28 +184,83 @@ export default function CustomerDashboard(){
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">Customer</h2>
-        <div className="flex gap-2">
-          <button className={`rounded-md border border-slate-300 px-3 py-1.5 text-sm ${tab==='hotels'?'bg-slate-100':''}`} onClick={()=>setTab('hotels')}>Hotels</button>
-          <button className={`rounded-md border border-slate-300 px-3 py-1.5 text-sm ${tab==='orders'?'bg-slate-100':''}`} onClick={()=>setTab('orders')}>Orders</button>
-          <button className={`rounded-md border border-slate-300 px-3 py-1.5 text-sm ${tab==='bookings'?'bg-slate-100':''}`} onClick={()=>setTab('bookings')}>Bookings</button>
+    <div className="max-w-6xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex justify-between items-center">
+        <h1 className="text-xl font-semibold text-slate-800">
+          Customer Dashboard
+        </h1>
+
+        <div className="flex rounded-lg bg-slate-100 p-1">
+          {['hotels','orders','bookings'].map(t=>(
+            <button
+              key={t}
+              onClick={()=>setTab(t)}
+              className={`px-4 py-1.5 text-sm rounded-md transition
+                ${tab===t
+                  ? 'bg-white text-indigo-600 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                }`}
+            >
+              {t.charAt(0).toUpperCase()+t.slice(1)}
+            </button>
+          ))}
         </div>
       </div>
+
+      {/* Top banner image per tab */}
+      {(['hotels','orders','bookings'].includes(tab)) && (
+        <div className="overflow-hidden rounded-xl">
+          <img
+            src={
+              tab === 'hotels'
+                ? 'https://dynamic-media-cdn.tripadvisor.com/media/photo-o/2a/ac/aa/3f/enjoy-high-japanese-cuisine.jpg?w=800&h=400&s=1'
+                : tab === 'orders'
+                ? 'https://static01.nyt.com/images/2024/04/10/multimedia/10best-restaurants-chicago13-hpqj/08best-restaurants-chicago13-hpqj-superJumbo.jpg'
+                : 'https://purs.com/wp-content/uploads/2023/01/OT_Zimmer_205_web_014-1024x683.jpg'
+            }
+            alt={
+              tab === 'hotels'
+                ? 'Hotels banner'
+                : tab === 'orders'
+                ? 'Orders banner'
+                : 'Bookings banner'
+            }
+            className="w-full h-48 sm:h-64 md:h-72 lg:h-80 object-cover"
+          />
+        </div>
+      )}
+
+      {/* HOTELS */}
       {tab==='hotels' && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {hotels.map(h=> (
-            <div className="rounded-lg border border-slate-200 bg-white p-3 cursor-pointer hover:bg-slate-100" key={h.hotel_id} onClick={()=>{ navigate(`/customer/hotel/${h.hotel_id}`, { state: { hotel: h } }) }}>
-              <div className="font-medium">{h.name}</div>
-              <div className="text-sm text-slate-600">{h.address}</div>
+            <div
+              key={h.hotel_id}
+              onClick={()=>navigate(`/customer/hotel/${h.hotel_id}`,{ state:{ hotel:h } })}
+              className="group cursor-pointer rounded-2xl border border-slate-200 bg-white shadow-sm hover:shadow-lg transition overflow-hidden"
+            >
+              {/* Accent bar */}
+              <div className="h-1 bg-gradient-to-r from-indigo-500 to-sky-500" />
+
+              <div className="p-5 space-y-3">
+                <div className="text-lg font-semibold text-slate-800 group-hover:text-indigo-600 transition">
+                  {h.name}
+                </div>
+
+                <div className="text-sm text-slate-600">
+                  {h.address}
+                </div>
+
+               
+              </div>
             </div>
           ))}
         </div>
       )}
+
       {tab==='orders' && <Orders />}
       {tab==='bookings' && <Bookings />}
     </div>
   )
 }
-
