@@ -33,14 +33,14 @@ export default function Payments() {
 
   useEffect(() => {
     (async () => {
-      let hid = localStorage.getItem('hotel_id')
+      let hid = sessionStorage.getItem('hotel_id')
       if (!hid) {
-        const uid = localStorage.getItem('user_id')
+        const uid = sessionStorage.getItem('user_id')
         if (uid) {
           const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
           if (data.hotel_id) {
             hid = String(data.hotel_id)
-            localStorage.setItem('hotel_id', hid)
+            sessionStorage.setItem('hotel_id', hid)
           }
         }
       }
@@ -69,6 +69,22 @@ export default function Payments() {
   const markPaid = async (paymentId) => {
     await axios.put(`http://localhost:4000/api/worker/payments/${paymentId}/paid`)
     await loadData(hotelId)
+  }
+
+  // Paid can't be undone, so ask before running it: { title, amount, action }
+  const [confirmPay, setConfirmPay] = useState(null)
+  const [paying, setPaying] = useState(false)
+
+  const runConfirmedPay = async () => {
+    setPaying(true)
+    try {
+      await confirmPay.action()
+      setConfirmPay(null)
+    } catch (error) {
+      alert(error.response?.data?.error || 'Failed to mark as paid.')
+    } finally {
+      setPaying(false)
+    }
   }
 
   return (
@@ -100,13 +116,17 @@ export default function Payments() {
               <div className="flex justify-end gap-2 pt-3">
                 {o.status === 'pending' && <ActionButton onClick={() => acceptOrder(o)}>Accept</ActionButton>}
                 {(o.status === 'accepted' || o.payment_id) &&
-                  <PrimaryButton onClick={async () => {
-                    if (o.payment_id) await markPaid(o.payment_id)
-                    else {
-                      await axios.put(`http://localhost:4000/api/worker/orders/${o.order_id}/paid`)
-                      await loadData(hotelId)
-                    }
-                  }}>Paid</PrimaryButton>}
+                  <PrimaryButton onClick={() => setConfirmPay({
+                    title: `Order #${o.order_id}`,
+                    amount: o.total_amount,
+                    action: async () => {
+                      if (o.payment_id) await markPaid(o.payment_id)
+                      else {
+                        await axios.put(`http://localhost:4000/api/worker/orders/${o.order_id}/paid`)
+                        await loadData(hotelId)
+                      }
+                    },
+                  })}>Paid</PrimaryButton>}
               </div>
             </Card>
           ))}
@@ -126,16 +146,47 @@ export default function Payments() {
               <div className="flex justify-end gap-2 pt-3">
                 {b.status === 'pending' && <ActionButton onClick={async () => { await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/accept`); await loadData(hotelId) }}>Accept</ActionButton>}
                 {(b.status === 'accepted' || b.payment_id) &&
-                  <PrimaryButton onClick={async () => {
-                    if (b.payment_id) await markPaid(b.payment_id)
-                    else {
-                      await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/paid`)
-                      await loadData(hotelId)
-                    }
-                  }}>Paid</PrimaryButton>}
+                  <PrimaryButton onClick={() => setConfirmPay({
+                    title: `Booking #${b.booking_id}`,
+                    amount: b.total_amount,
+                    action: async () => {
+                      if (b.payment_id) await markPaid(b.payment_id)
+                      else {
+                        await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/paid`)
+                        await loadData(hotelId)
+                      }
+                    },
+                  })}>Paid</PrimaryButton>}
               </div>
             </Card>
           ))}
+        </div>
+      )}
+
+      {/* Confirm Paid */}
+      {confirmPay && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          onClick={() => !paying && setConfirmPay(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <h4 className="text-lg font-semibold text-gray-900">Confirm payment</h4>
+            <p className="text-sm text-gray-700">
+              Mark <span className="font-medium">{confirmPay.title}</span> as paid
+              (Rs. {confirmPay.amount})? This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <ActionButton onClick={() => setConfirmPay(null)} disabled={paying}>Cancel</ActionButton>
+              <PrimaryButton onClick={runConfirmedPay} disabled={paying}>
+                {paying ? 'Saving…' : 'Yes, mark paid'}
+              </PrimaryButton>
+            </div>
+          </div>
         </div>
       )}
 
@@ -183,22 +234,24 @@ function CardHeader({ title, status }) {
   )
 }
 
-function ActionButton({ children, onClick }) {
+function ActionButton({ children, onClick, disabled }) {
   return (
     <button
       onClick={onClick}
-      className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm hover:bg-slate-50 transition"
+      disabled={disabled}
+      className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm hover:bg-slate-50 transition disabled:opacity-50"
     >
       {children}
     </button>
   )
 }
 
-function PrimaryButton({ children, onClick }) {
+function PrimaryButton({ children, onClick, disabled }) {
   return (
     <button
       onClick={onClick}
-      className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition"
+      disabled={disabled}
+      className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50"
     >
       {children}
     </button>

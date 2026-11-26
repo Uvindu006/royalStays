@@ -3,15 +3,10 @@ import Food from "./sections/Food.jsx";
 import Rooms from "./sections/Rooms.jsx";
 import Staff from "./sections/Staff.jsx";
 import Vacancies from "./sections/Vacancies.jsx";
-import { Utensils, BedDouble, Users, Briefcase, LogOut } from "lucide-react";
+import { Utensils, BedDouble, Users, Briefcase } from "lucide-react";
 
 export default function OwnerDashboard() {
   const [tab, setTab] = useState("food");
-
-  const logout = () => {
-    localStorage.clear();
-    window.location.replace("/login");
-  };
 
   return (
     <div>

@@ -8,14 +8,14 @@ export default function Rooms() {
 
   useEffect(() => {
     (async () => {
-      let hid = localStorage.getItem('hotel_id')
+      let hid = sessionStorage.getItem('hotel_id')
       if (!hid) {
-        const uid = localStorage.getItem('user_id')
+        const uid = sessionStorage.getItem('user_id')
         if (uid) {
           const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
           if (data.hotel_id) {
             hid = String(data.hotel_id)
-            localStorage.setItem('hotel_id', hid)
+            sessionStorage.setItem('hotel_id', hid)
           }
         }
       }
@@ -29,19 +29,47 @@ export default function Rooms() {
     })()
   }, [])
 
-  const today = () => new Date().toLocaleDateString('en-CA')
+  // Unsaved availability selections, keyed by room_id. The room's real status only changes after Save.
+  const [drafts, setDrafts] = useState({})
+  const [savingRoomId, setSavingRoomId] = useState(null)
+
+  const hasDates = () => checkIn && checkOut
 
   const saveStatus = async (r) => {
-    const payload = { status: r.status }
-    if (r.status === 'booked') {
-      payload.current_check_in = r.current_check_in || today()
-      payload.current_check_out = r.current_check_out || today()
+    const status = drafts[r.room_id]
+    if (!status || status === r.status) return
+    const payload = { status }
+    // Any status other than 'available' needs a period picked at the top
+    if (status !== 'available') {
+      if (!hasDates()) {
+        alert('Select check-in and check-out dates at the top.')
+        return
+      }
+      if (checkOut <= checkIn) {
+        alert('Check-out date must be after check-in date.')
+        return
+      }
+      payload.current_check_in = checkIn
+      payload.current_check_out = checkOut
     }
-    const { data } = await axios.put(
-      `http://localhost:4000/api/worker/rooms/${r.room_id}/status`,
-      payload
-    )
-    setRooms(rooms.map(x => x.room_id === r.room_id ? { ...x, status: data.status } : x))
+    setSavingRoomId(r.room_id)
+    try {
+      const { data } = await axios.put(
+        `http://localhost:4000/api/worker/rooms/${r.room_id}/status`,
+        payload
+      )
+      setRooms(rooms => rooms.map(x => x.room_id === r.room_id ? {
+        ...x,
+        status: data.status,
+        current_check_in: data.current_check_in,
+        current_check_out: data.current_check_out,
+      } : x))
+      setDrafts(({ [r.room_id]: _, ...rest }) => rest)
+    } catch (error) {
+      alert(error.response?.data?.error || 'Failed to update availability.')
+    } finally {
+      setSavingRoomId(null)
+    }
   }
 
   const fmt = (val) => {
@@ -51,9 +79,11 @@ export default function Rooms() {
 
   const [checkIn, setCheckIn] = useState('')
   const [checkOut, setCheckOut] = useState('')
+  const [bookingRoomId, setBookingRoomId] = useState(null)
 
   const check = async () => {
     if (!hotelId) return
+    setDrafts({})
     if (checkIn && checkOut) {
       const { data } = await axios.get(
         `http://localhost:4000/api/worker/hotel/${hotelId}/rooms`,
@@ -65,6 +95,33 @@ export default function Rooms() {
         `http://localhost:4000/api/worker/hotel/${hotelId}/rooms`
       )
       setRooms(roomsData)
+    }
+  }
+
+  const bookRoom = async (room) => {
+    if (!hotelId || bookingRoomId !== null) return
+    if (room.status !== 'pending' && (!checkIn || !checkOut)) {
+      alert('Select check-in and check-out dates at the top.')
+      return
+    }
+
+    setBookingRoomId(room.room_id)
+    try {
+      if (room.status === 'pending') {
+        await axios.put(`http://localhost:4000/api/worker/bookings/${room.pending_booking_id}/accept`)
+      } else {
+        await axios.post(`http://localhost:4000/api/worker/hotel/${hotelId}/bookings`, {
+          room_id: room.room_id,
+          check_in: checkIn,
+          check_out: checkOut,
+        })
+      }
+      const { data } = await axios.get(`http://localhost:4000/api/worker/hotel/${hotelId}/rooms`)
+      setRooms(data)
+    } catch (error) {
+      alert(error.response?.data?.error || 'Failed to book room. Please check dates and availability.')
+    } finally {
+      setBookingRoomId(null)
     }
   }
 
@@ -153,7 +210,7 @@ export default function Rooms() {
                   </label>
                   <select
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    value={r.status || 'available'}
+                    value={drafts[r.room_id] ?? (r.status || 'available')}
                     disabled={r.status === 'pending' || r.status === 'booked'}
                     title={
                       r.status === 'pending'
@@ -163,19 +220,37 @@ export default function Rooms() {
                         : undefined
                     }
                     onChange={e =>
-                      setRooms(rooms.map(x =>
-                        x.room_id === r.room_id ? { ...x, status: e.target.value } : x
-                      ))
+                      setDrafts(d => ({ ...d, [r.room_id]: e.target.value }))
                     }
                   >
                     <option>available</option>
-                    <option>booked</option>
-                    <option>pending</option>
-                    <option>cleaning</option>
+                    {/* Booked/pending come only from real bookings (Book button or customers); shown so those rooms display correctly */}
+                    {r.status === 'booked' && <option disabled>booked</option>}
+                    <option disabled>pending</option>
+                    <option disabled={!hasDates()}>cleaning</option>
                   </select>
+                  {!hasDates() && r.status !== 'pending' && r.status !== 'booked' && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Select check-in and check-out dates at the top to set a status other than available.
+                    </p>
+                  )}
                 </div>
 
-                {r.period_check_in && r.period_check_out && (
+                {r.status === 'pending' && r.pending_booking_id && (
+                  <div className="text-sm text-gray-700">
+                    <div>Pending booking #{r.pending_booking_id}</div>
+                    <div>Check-in: {fmt(r.pending_check_in)}</div>
+                    <div>Check-out: {fmt(r.pending_check_out)}</div>
+                  </div>
+                )}
+
+                {r.status === 'booked' && (r.period_check_in || r.current_check_in) && (
+                  <div className="text-sm text-gray-700">
+                    Booked from {fmt(r.period_check_in || r.current_check_in)} to {fmt(r.period_check_out || r.current_check_out)}
+                  </div>
+                )}
+
+                {r.status !== 'pending' && r.status !== 'booked' && r.period_check_in && r.period_check_out && (
                   <div className="text-xs text-gray-500">
                     Selected booking period: {fmt(r.period_check_in)} → {fmt(r.period_check_out)}
                   </div>
@@ -184,29 +259,25 @@ export default function Rooms() {
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     onClick={() => saveStatus(r)}
-                    disabled={r.status === 'pending' || r.status === 'booked'}
+                    disabled={
+                      r.status === 'pending' || r.status === 'booked' ||
+                      savingRoomId !== null ||
+                      !drafts[r.room_id] || drafts[r.room_id] === r.status
+                    }
                     className="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
                   >
                     Save
                   </button>
 
                   <button
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-                    onClick={async () => {
-                      try {
-                        const hid = localStorage.getItem('hotel_id')
-                        if (!hid) { alert('No hotel selected for worker.'); return }
-                        if (!checkIn || !checkOut) { alert('Select check-in and check-out dates at the top.'); return }
-                        const payload = { room_id: r.room_id, check_in: checkIn, check_out: checkOut }
-                        await axios.post(`http://localhost:4000/api/worker/hotel/${hid}/bookings`, payload)
-                        const { data: roomsData } = await axios.get(
-                          `http://localhost:4000/api/worker/hotel/${hid}/rooms`
-                        )
-                        setRooms(roomsData)
-                      } catch {
-                        alert('Failed to book room. Please check dates and availability.')
-                      }
-                    }}
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600"
+                    disabled={
+                      bookingRoomId !== null ||
+                      r.status === 'booked' ||
+                      (r.status === 'pending' && !r.pending_booking_id)
+                    }
+                    title={r.status === 'booked' ? 'This room is already booked.' : undefined}
+                    onClick={() => bookRoom(r)}
                   >
                     Book
                   </button>

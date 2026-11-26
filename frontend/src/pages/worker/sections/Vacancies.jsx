@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 
-export default function Vacancies() {
+export default function Vacancies({ hasHotel = false }) {
   const [vacancies, setVacancies] = useState([])
   const [app, setApp] = useState({ applicant_name: '', email: '', contact: '', preferred_shifts: '' })
 
@@ -29,8 +29,14 @@ export default function Vacancies() {
       {/* Title */}
       <div>
         <h3 className="text-xl font-semibold text-gray-900">Available Vacancies</h3>
-        <p className="text-sm text-gray-500">Apply to roles at hotels near you</p>
+        <p className="text-sm text-gray-500">
+          {hasHotel ? 'Open roles at your hotel' : 'Apply to roles at hotels near you'}
+        </p>
       </div>
+
+      {vacancies.length === 0 && (
+        <p className="text-sm text-gray-500">No vacancies available right now.</p>
+      )}
 
       {/* Vacancy Cards */}
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">

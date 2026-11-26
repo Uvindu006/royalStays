@@ -32,6 +32,12 @@ CREATE TABLE users (
     created_at TIMESTAMP DEFAULT NOW()
 );
 
+CREATE TABLE auth_sessions (
+    token_hash CHAR(64) PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE hotels (
     hotel_id SERIAL PRIMARY KEY,
     owner_id INT REFERENCES users(user_id) ON DELETE CASCADE,

@@ -1,40 +1,36 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
+import { useAuth } from '../auth.jsx'
 
 export default function Login(){
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
-
-  useEffect(()=>{
-    localStorage.removeItem('role')
-    localStorage.removeItem('user_id')
-    localStorage.removeItem('hotel_id')
-  },[])
+  const { setUser } = useAuth()
+  const navigate = useNavigate()
 
   const submit = async (e) => {
     e.preventDefault()
     try{
       const { data } = await axios.post('http://localhost:4000/api/auth/login', { email, password })
-      localStorage.setItem('role', data.user.role)
-      localStorage.setItem('user_id', data.user.user_id)
+      await setUser(data.user, data.token)
 
       if(data.user.role==='owner') {
         try {
           const check = await axios.get(`http://localhost:4000/api/owner/has-hotel/${data.user.user_id}`)
           if (check.data.hasHotel) {
-            localStorage.setItem('hotel_id', check.data.hotel_id)
-            window.location.href = '/owner'
+            sessionStorage.setItem('hotel_id', check.data.hotel_id)
+            navigate('/owner', { replace: true })
           } else {
-            window.location.href = '/owner/hotel-details'
+            navigate('/owner/hotel-details', { replace: true })
           }
         } catch {
-          window.location.href = '/owner'
+          navigate('/owner', { replace: true })
         }
       }
-      else if(data.user.role==='worker') window.location.href = '/worker'
-      else window.location.href = '/customer'
+      else if(data.user.role==='worker') navigate('/worker', { replace: true })
+      else navigate('/customer', { replace: true })
     }catch(err){
       setMessage(err.response?.data?.error || 'Login failed')
     }

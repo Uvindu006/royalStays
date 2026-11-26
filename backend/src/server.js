@@ -6,12 +6,30 @@ import ownerRoutes from './routes/owner.js';
 import workerRoutes from './routes/worker.js';
 import customerRoutes from './routes/customer.js';
 import { pool } from './services/db.js';
+import { initializeRoomTerms } from './services/roomTerms.js';
+import { authMiddleware, initializeAuthSessions } from './services/authMiddleware.js';
 
 dotenv.config();
 
 const app = express();
-app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
+const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
+app.use(cors({ origin: frontendOrigin }));
 app.use(express.json());
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (origin && origin !== frontendOrigin) {
+    return res.status(403).json({ error: 'Invalid request origin' });
+  }
+  return next();
+});
 
 app.get('/api/health', async (req, res) => {
   try {
@@ -23,10 +41,11 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
-// Temporarily disable JWT-based role guard; allow open access during early dev
-app.use('/api/owner', ownerRoutes);
-app.use('/api/worker', workerRoutes);
-app.use('/api/customer', customerRoutes);
+app.use('/api/owner', authMiddleware(['owner']), ownerRoutes);
+app.use('/api/worker', authMiddleware(['worker']), workerRoutes);
+app.use('/api/customer', authMiddleware(['customer']), customerRoutes);
 
 const PORT = process.env.PORT || 4000;
+await initializeAuthSessions();
+await initializeRoomTerms();
 app.listen(PORT, () => console.log(`Backend listening on ${PORT}`));

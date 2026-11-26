@@ -40,15 +40,20 @@ export default function CustomerDashboard(){
 
   const Orders = ()=>{
     const [orders, setOrders] = useState([])
+    const [loaded, setLoaded] = useState(false)
 
     useEffect(()=>{
       (async()=>{
-        const uid = localStorage.getItem('user_id')
-        if (!uid) return
-        const { data } = await axios.get(
-          `http://localhost:4000/api/customer/users/${uid}/orders`
-        )
-        setOrders(data)
+        try {
+          const uid = sessionStorage.getItem('user_id')
+          if (!uid) return
+          const { data } = await axios.get(
+            `http://localhost:4000/api/customer/users/${uid}/orders`
+          )
+          setOrders(data)
+        } finally {
+          setLoaded(true)
+        }
       })()
     },[])
 
@@ -56,7 +61,7 @@ export default function CustomerDashboard(){
       await axios.put(
         `http://localhost:4000/api/customer/orders/${order.order_id}/cancel`
       )
-      const uid = localStorage.getItem('user_id')
+      const uid = sessionStorage.getItem('user_id')
       const { data } = await axios.get(
         `http://localhost:4000/api/customer/users/${uid}/orders`
       )
@@ -73,6 +78,14 @@ export default function CustomerDashboard(){
     return (
       <div className="space-y-5">
         <h2 className="text-lg font-semibold text-slate-800">My Orders</h2>
+
+        {loaded && orders.length === 0 && (
+          <EmptyState
+            title="No existing orders"
+            text="You don't have any orders at the moment. Pick a hotel to order food."
+            onAction={()=>setTab('hotels')}
+          />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {orders.map(o=> (
@@ -118,16 +131,21 @@ export default function CustomerDashboard(){
 
   const Bookings = ()=>{
     const [bookings, setBookings] = useState([])
+    const [loaded, setLoaded] = useState(false)
     const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-CA') : '')
 
     useEffect(()=>{
       (async()=>{
-        const uid = localStorage.getItem('user_id')
-        if (!uid) return
-        const { data } = await axios.get(
-          `http://localhost:4000/api/customer/users/${uid}/bookings`
-        )
-        setBookings(data)
+        try {
+          const uid = sessionStorage.getItem('user_id')
+          if (!uid) return
+          const { data } = await axios.get(
+            `http://localhost:4000/api/customer/users/${uid}/bookings`
+          )
+          setBookings(data)
+        } finally {
+          setLoaded(true)
+        }
       })()
     },[])
 
@@ -135,7 +153,7 @@ export default function CustomerDashboard(){
       await axios.put(
         `http://localhost:4000/api/customer/bookings/${b.booking_id}/cancel`
       )
-      const uid = localStorage.getItem('user_id')
+      const uid = sessionStorage.getItem('user_id')
       const { data } = await axios.get(
         `http://localhost:4000/api/customer/users/${uid}/bookings`
       )
@@ -145,6 +163,14 @@ export default function CustomerDashboard(){
     return (
       <div className="space-y-5">
         <h2 className="text-lg font-semibold text-slate-800">My Bookings</h2>
+
+        {loaded && bookings.length === 0 && (
+          <EmptyState
+            title="No existing bookings"
+            text="You don't have any bookings at the moment. Pick a hotel to book a room."
+            onAction={()=>setTab('hotels')}
+          />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {bookings.map(b=> (
@@ -261,6 +287,23 @@ export default function CustomerDashboard(){
 
       {tab==='orders' && <Orders />}
       {tab==='bookings' && <Bookings />}
+    </div>
+  )
+}
+
+function EmptyState({ title, text, onAction }){
+  return (
+    <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center space-y-2">
+      <div className="font-medium text-slate-800">{title}</div>
+      <div className="text-sm text-slate-500">{text}</div>
+      {onAction && (
+        <button
+          onClick={onAction}
+          className="mt-2 rounded-md bg-indigo-600 px-4 py-2 text-sm text-white hover:bg-indigo-700"
+        >
+          Browse hotels
+        </button>
+      )}
     </div>
   )
 }

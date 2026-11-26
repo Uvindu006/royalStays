@@ -1,7 +1,72 @@
 import express from 'express';
 import { pool } from '../services/db.js';
+import { applyPendingRoomTerms } from '../services/roomTerms.js';
 
 const router = express.Router();
+
+router.param('userId', (req, res, next, value) => {
+  const userId = Number(value);
+  if (!Number.isInteger(userId) || userId !== req.user.userId) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  return next();
+});
+
+async function workerCanAccess(req, res, next, query, value) {
+  try {
+    const { rows } = await pool.query(query, [value, req.user.userId]);
+    if (!rows[0]) return res.status(404).json({ error: 'Resource not found' });
+    return next();
+  } catch {
+    return res.status(500).json({ error: 'Authorization check failed' });
+  }
+}
+
+router.param('hotelId', (req, res, next, value) => workerCanAccess(
+  req, res, next,
+  'SELECT 1 FROM hotel_workers WHERE hotel_id=$1 AND user_id=$2',
+  value
+));
+router.param('foodId', (req, res, next, value) => workerCanAccess(
+  req, res, next,
+  `SELECT 1 FROM food_items f JOIN hotel_workers w ON w.hotel_id=f.hotel_id
+   WHERE f.food_id=$1 AND w.user_id=$2`,
+  value
+));
+router.param('roomId', (req, res, next, value) => workerCanAccess(
+  req, res, next,
+  `SELECT 1 FROM rooms r JOIN hotel_workers w ON w.hotel_id=r.hotel_id
+   WHERE r.room_id=$1 AND w.user_id=$2`,
+  value
+));
+router.param('orderId', (req, res, next, value) => workerCanAccess(
+  req, res, next,
+  `SELECT 1 FROM food_orders o JOIN hotel_workers w ON w.hotel_id=o.hotel_id
+   WHERE o.order_id=$1 AND w.user_id=$2`,
+  value
+));
+router.param('bookingId', (req, res, next, value) => workerCanAccess(
+  req, res, next,
+  `SELECT 1 FROM bookings b JOIN hotel_workers w ON w.hotel_id=b.hotel_id
+   WHERE b.booking_id=$1 AND w.user_id=$2`,
+  value
+));
+router.param('paymentId', (req, res, next, value) => workerCanAccess(
+  req, res, next,
+  `SELECT 1
+   FROM (
+     SELECT payment_id, booking_id, order_id FROM payments
+     UNION ALL
+     SELECT payment_id, booking_id, order_id FROM payments_archive
+   ) p
+   LEFT JOIN bookings b ON b.booking_id=p.booking_id
+   LEFT JOIN bookings_archive ba ON ba.booking_id=p.booking_id
+   LEFT JOIN food_orders o ON o.order_id=p.order_id
+   LEFT JOIN food_orders_archive oa ON oa.order_id=p.order_id
+   JOIN hotel_workers w ON w.hotel_id=COALESCE(b.hotel_id, ba.hotel_id, o.hotel_id, oa.hotel_id)
+   WHERE p.payment_id=$1 AND w.user_id=$2`,
+  value
+));
 
 // Resolve worker's assigned hotel
 router.get('/my-hotel/:userId', async (req, res) => {
@@ -16,21 +81,48 @@ router.get('/my-hotel/:userId', async (req, res) => {
   }
 });
 
-// View vacancies
+// Hotel the logged-in worker is assigned to, or null if unassigned
+async function assignedHotelId(userId) {
+  const { rows } = await pool.query('SELECT hotel_id FROM hotel_workers WHERE user_id=$1 LIMIT 1', [userId]);
+  return rows[0]?.hotel_id || null;
+}
+
+// View vacancies (assigned workers only see their own hotel's vacancies)
 router.get('/vacancies', async (req, res) => {
   await pool.query('DELETE FROM vacancies WHERE deadline IS NOT NULL AND deadline < CURRENT_DATE');
-  const { rows } = await pool.query('SELECT v.*, h.name AS hotel_name FROM vacancies v JOIN hotels h ON v.hotel_id=h.hotel_id ORDER BY v.vacancy_id DESC');
+  const hotelId = await assignedHotelId(req.user.userId);
+  const { rows } = await pool.query(
+    `SELECT v.*, h.name AS hotel_name FROM vacancies v JOIN hotels h ON v.hotel_id=h.hotel_id
+     WHERE $1::int IS NULL OR v.hotel_id=$1
+     ORDER BY v.vacancy_id DESC`,
+    [hotelId]
+  );
+  res.json(rows);
+});
+
+// Food items for the worker's assigned hotel
+router.get('/hotel/:hotelId/foods', async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT * FROM food_items WHERE hotel_id=$1 ORDER BY food_id DESC',
+    [req.params.hotelId]
+  );
   res.json(rows);
 });
 
 // Apply to vacancy
 router.post('/vacancies/:vacancyId/apply', async (req, res) => {
   const { vacancyId } = req.params;
-  const { applicant_name, email, contact, preferred_shifts } = req.body;
+  const { contact, preferred_shifts } = req.body;
   await pool.query('DELETE FROM vacancies WHERE deadline IS NOT NULL AND deadline < CURRENT_DATE');
-  const { rows: existing } = await pool.query('SELECT vacancy_id FROM vacancies WHERE vacancy_id=$1 LIMIT 1', [vacancyId]);
+  const { rows: existing } = await pool.query('SELECT vacancy_id, hotel_id FROM vacancies WHERE vacancy_id=$1 LIMIT 1', [vacancyId]);
   if (!existing[0]) return res.status(404).json({ error: 'Vacancy not found or expired' });
-  const { rows } = await pool.query('INSERT INTO applications (vacancy_id, applicant_name, email, contact, preferred_shifts) VALUES ($1,$2,$3,$4,$5) RETURNING *', [vacancyId, applicant_name, email, contact, preferred_shifts]);
+  const hotelId = await assignedHotelId(req.user.userId);
+  if (hotelId && existing[0].hotel_id !== hotelId) {
+    return res.status(403).json({ error: 'You can only apply to vacancies at your hotel' });
+  }
+  const { rows: users } = await pool.query('SELECT full_name, email FROM users WHERE user_id=$1', [req.user.userId]);
+  if (!users[0]) return res.status(401).json({ error: 'Unauthorized' });
+  const { rows } = await pool.query('INSERT INTO applications (vacancy_id, applicant_name, email, contact, preferred_shifts) VALUES ($1,$2,$3,$4,$5) RETURNING *', [vacancyId, users[0].full_name, users[0].email, contact, preferred_shifts]);
   res.json(rows[0]);
 });
 
@@ -49,12 +141,13 @@ router.get('/hotel/:hotelId/rooms', async (req, res) => {
   if (!Number.isInteger(hid)) return res.status(400).json({ error: 'Invalid hotelId' });
   await pool.query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS current_check_in DATE");
   await pool.query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS current_check_out DATE");
+  await applyPendingRoomTerms(pool);
   const { check_in, check_out } = req.query;
   if (check_in && check_out) {
     try {
       const { rows } = await pool.query(
         `WITH overlapping AS (
-           SELECT b.room_id, b.check_in, b.check_out, b.status
+           SELECT b.booking_id, b.room_id, b.check_in, b.check_out, b.status
            FROM bookings b
            WHERE b.hotel_id=$1
              AND b.status IN ('pending','accepted')
@@ -71,15 +164,25 @@ router.get('/hotel/:hotelId/rooms', async (req, res) => {
          )
          SELECT r.*, 
                 CASE 
-                  WHEN r.status='available' THEN 'available'
                   WHEN n.has_accepted THEN 'booked'
                   WHEN n.has_pending THEN 'pending'
+                  WHEN r.status IN ('occupied', 'cleaning') THEN r.status::text
                   ELSE 'available'
                 END AS status,
                 n.nearest_check_in AS period_check_in,
-                n.nearest_check_out AS period_check_out
+                n.nearest_check_out AS period_check_out,
+                pending.booking_id AS pending_booking_id,
+                pending.check_in AS pending_check_in,
+                pending.check_out AS pending_check_out
          FROM rooms r
          LEFT JOIN nearest n ON n.room_id = r.room_id
+         LEFT JOIN LATERAL (
+           SELECT o.booking_id, o.check_in, o.check_out
+           FROM overlapping o
+           WHERE o.room_id = r.room_id AND o.status = 'pending'
+           ORDER BY ABS(o.check_in - $2::date), o.booking_id
+           LIMIT 1
+         ) pending ON TRUE
          WHERE r.hotel_id=$1
          ORDER BY r.room_id`,
         [hid, check_in, check_out]
@@ -95,6 +198,7 @@ router.get('/hotel/:hotelId/rooms', async (req, res) => {
     `UPDATE rooms r
      SET status='available', current_check_in=NULL, current_check_out=NULL
      WHERE r.hotel_id=$1
+       AND (r.current_check_out IS NULL OR r.current_check_out < CURRENT_DATE)
        AND NOT EXISTS (
          SELECT 1 FROM bookings b
          WHERE b.room_id = r.room_id
@@ -124,7 +228,22 @@ router.get('/hotel/:hotelId/rooms', async (req, res) => {
      WHERE r.hotel_id=$1 AND r.room_id = nb.room_id AND r.status='booked'`,
     [hid]
   );
-  const { rows } = await pool.query('SELECT * FROM rooms WHERE hotel_id=$1 ORDER BY room_id', [hid]);
+  const { rows } = await pool.query(
+    `SELECT r.*, pending.booking_id AS pending_booking_id,
+            pending.check_in AS pending_check_in,
+            pending.check_out AS pending_check_out
+     FROM rooms r
+     LEFT JOIN LATERAL (
+       SELECT b.booking_id, b.check_in, b.check_out
+       FROM bookings b
+       WHERE b.room_id = r.room_id AND b.status = 'pending'
+         AND b.check_out >= CURRENT_DATE
+       ORDER BY b.check_in, b.booking_id
+       LIMIT 1
+     ) pending ON TRUE
+     WHERE r.hotel_id=$1 ORDER BY r.room_id`,
+    [hid]
+  );
   res.json(rows);
 });
 
@@ -135,6 +254,11 @@ router.put('/rooms/:roomId/status', async (req, res) => {
   const allowed = ['available','booked','occupied','cleaning'];
   if (!allowed.includes(String(status))) return res.status(400).json({ error: 'Invalid status' });
   if (String(status) === 'available') {
+    const { rows: active } = await pool.query(
+      `SELECT 1 FROM bookings WHERE room_id=$1 AND status IN ('pending','accepted')
+       AND check_out >= CURRENT_DATE LIMIT 1`, [roomId]
+    );
+    if (active[0]) return res.status(409).json({ error: 'Room has an active booking' });
     const { rows } = await pool.query('UPDATE rooms SET status=$1, current_check_in=NULL, current_check_out=NULL WHERE room_id=$2 RETURNING *', [status, roomId]);
     // When a room becomes available, move active bookings for that room (pending/accepted) to archive with status 'changed'
     try {
@@ -157,6 +281,7 @@ router.put('/rooms/:roomId/status', async (req, res) => {
       [roomId]
     );
     await pool.query("DELETE FROM bookings WHERE room_id=$1 AND status IN ('pending','accepted')", [roomId]);
+    await applyPendingRoomTerms(pool, Number(roomId));
     return res.json(rows[0]);
   }
   const { rows } = await pool.query('UPDATE rooms SET status=$1, current_check_in=COALESCE($3::date, current_check_in), current_check_out=COALESCE($4::date, current_check_out) WHERE room_id=$2 RETURNING *', [status, roomId, current_check_in ?? null, current_check_out ?? null]);
@@ -169,13 +294,15 @@ router.post('/hotel/:hotelId/bookings', async (req, res) => {
   const { room_id, check_in, check_out, customer_full_name, contact, email } = req.body;
   if (!Number.isInteger(hid)) return res.status(400).json({ error: 'Invalid hotelId' });
   if (!room_id || !check_in || !check_out) return res.status(400).json({ error: 'Missing booking details' });
+  let client;
   try {
     await pool.query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS current_check_in DATE");
     await pool.query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS current_check_out DATE");
-    await pool.query('BEGIN');
+    client = await pool.connect();
+    await client.query('BEGIN');
     // Ensure booking_status has 'accepted' since worker bookings skip pending stage
     try {
-      await pool.query(`DO $$
+      await client.query(`DO $$
       BEGIN
         IF NOT EXISTS (
           SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid=t.oid
@@ -188,11 +315,11 @@ router.post('/hotel/:hotelId/bookings', async (req, res) => {
     // resolve or create customer user
     let userId = null;
     if (email) {
-      const u = await pool.query('SELECT user_id FROM users WHERE email=$1', [email]);
+      const u = await client.query('SELECT user_id FROM users WHERE email=$1', [email]);
       if (u.rows[0]) {
         userId = u.rows[0].user_id;
       } else {
-        const { rows: created } = await pool.query(
+        const { rows: created } = await client.query(
           'INSERT INTO users (full_name, email, contact, password_hash, role) VALUES ($1,$2,$3,$4,$5) RETURNING user_id',
           [customer_full_name || 'Guest', email, contact || null, 'guest', 'customer']
         );
@@ -200,19 +327,34 @@ router.post('/hotel/:hotelId/bookings', async (req, res) => {
       }
     }
     // verify room belongs to the same hotel to avoid cross-room updates
-    const roomCheck = await pool.query('SELECT price FROM rooms WHERE room_id=$1 AND hotel_id=$2', [room_id, hid]);
-    if (!roomCheck.rows[0]) { await pool.query('ROLLBACK'); return res.status(404).json({ error: 'Room not found in hotel' }); }
+    await applyPendingRoomTerms(client, Number(room_id));
+    const roomCheck = await client.query('SELECT room_number, bed_type, price FROM rooms WHERE room_id=$1 AND hotel_id=$2 FOR UPDATE', [room_id, hid]);
+    if (!roomCheck.rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Room not found in hotel' }); }
+    const { rows: conflicts } = await client.query(
+      `SELECT 1 FROM bookings WHERE room_id=$1 AND status IN ('pending','accepted')
+       AND check_in < $3::date AND check_out > $2::date LIMIT 1`,
+      [room_id, check_in, check_out]
+    );
+    if (conflicts[0]) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Room is not available for the selected dates' }); }
     const price = Number(roomCheck.rows[0].price);
     const nights = Math.max(1, Math.ceil((new Date(check_out) - new Date(check_in)) / (24*3600*1000)));
     const total = price * nights;
-    const { rows } = await pool.query('INSERT INTO bookings (user_id, hotel_id, room_id, check_in, check_out, total_amount, status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING booking_id', [userId, hid, room_id, check_in, check_out, total, 'accepted']);
-    await pool.query('UPDATE rooms SET status=\'booked\', current_check_in=$2, current_check_out=$3 WHERE room_id=$1 AND hotel_id=$4', [room_id, check_in, check_out, hid]);
-    await pool.query('INSERT INTO payments (booking_id, amount, payment_method) VALUES ($1,$2,$3)', [rows[0].booking_id, total, 'pending']);
-    await pool.query('COMMIT');
+    const { rows } = await client.query(
+      `INSERT INTO bookings (user_id, hotel_id, room_id, check_in, check_out, total_amount, status,
+        booked_room_number, booked_bed_type, booked_price)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING booking_id`,
+      [userId, hid, room_id, check_in, check_out, total, 'accepted',
+        roomCheck.rows[0].room_number, roomCheck.rows[0].bed_type, roomCheck.rows[0].price]
+    );
+    await client.query('UPDATE rooms SET status=\'booked\', current_check_in=$2, current_check_out=$3 WHERE room_id=$1 AND hotel_id=$4', [room_id, check_in, check_out, hid]);
+    await client.query('INSERT INTO payments (booking_id, amount, payment_method) VALUES ($1,$2,$3)', [rows[0].booking_id, total, 'pending']);
+    await client.query('COMMIT');
     res.json({ booking_id: rows[0].booking_id, total_amount: total });
   } catch (e) {
-    try { await pool.query('ROLLBACK'); } catch {}
+    try { await client?.query('ROLLBACK'); } catch {}
     res.status(400).json({ error: 'Failed to create booking' });
+  } finally {
+    client?.release();
   }
 });
 
@@ -258,6 +400,7 @@ router.put('/payments/:paymentId/paid', async (req, res) => {
       await pool.query('UPDATE rooms SET status=\'available\', current_check_in=NULL, current_check_out=NULL WHERE room_id=$1', [roomId]);
       // Purge any remaining active bookings for this room when it becomes available
       await pool.query("DELETE FROM bookings WHERE room_id=$1 AND status IN ('pending','accepted')", [roomId]);
+      await applyPendingRoomTerms(pool, roomId);
     } else {
       const next = nextRows[0];
       // Ensure 'pending' exists in room_status enum if needed
@@ -403,6 +546,8 @@ router.get('/hotel/:hotelId/bookings', async (req, res) => {
 router.put('/bookings/:bookingId/accept', async (req, res) => {
   const bid = parseInt(req.params.bookingId, 10);
   if (!Number.isInteger(bid)) return res.status(400).json({ error: 'Invalid bookingId' });
+  await pool.query('ALTER TABLE rooms ADD COLUMN IF NOT EXISTS current_check_in DATE');
+  await pool.query('ALTER TABLE rooms ADD COLUMN IF NOT EXISTS current_check_out DATE');
   // add accepted to booking_status if missing
   try {
     await pool.query(`DO $$
@@ -415,11 +560,11 @@ router.put('/bookings/:bookingId/accept', async (req, res) => {
       END IF;
     END $$;`);
   } catch {}
-  const { rows: cur } = await pool.query('SELECT room_id, status FROM bookings WHERE booking_id=$1', [bid]);
+  const { rows: cur } = await pool.query('SELECT room_id, status, check_in, check_out FROM bookings WHERE booking_id=$1', [bid]);
   if (!cur[0]) return res.status(404).json({ error: 'Booking not found' });
   if (cur[0].status !== 'pending') return res.status(400).json({ error: 'Only pending bookings can be accepted' });
   await pool.query('UPDATE bookings SET status=\'accepted\' WHERE booking_id=$1', [bid]);
-  await pool.query('UPDATE rooms SET status=\'booked\' WHERE room_id=$1', [cur[0].room_id]);
+  await pool.query('UPDATE rooms SET status=\'booked\', current_check_in=$2, current_check_out=$3 WHERE room_id=$1', [cur[0].room_id, cur[0].check_in, cur[0].check_out]);
   const { rows } = await pool.query('SELECT * FROM bookings WHERE booking_id=$1', [bid]);
   res.json(rows[0]);
 });
@@ -456,6 +601,7 @@ router.put('/bookings/:bookingId/paid', async (req, res) => {
       await pool.query('UPDATE rooms SET status=\'available\', current_check_in=NULL, current_check_out=NULL WHERE room_id=$1', [room_id]);
       // Purge any remaining active bookings for this room when it becomes available
       await pool.query("DELETE FROM bookings WHERE room_id=$1 AND status IN ('pending','accepted')", [room_id]);
+      await applyPendingRoomTerms(pool, room_id);
     } else {
       const next = nextRows[0];
       if (next.status === 'accepted') {

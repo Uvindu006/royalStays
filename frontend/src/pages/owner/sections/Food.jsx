@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 
 export default function Food(){
-  const hotelId = localStorage.getItem('hotel_id')
+  const hotelId = sessionStorage.getItem('hotel_id')
   const [foods, setFoods] = useState([])
   const [food_name, setFoodName] = useState('')
   const [price, setPrice] = useState('')

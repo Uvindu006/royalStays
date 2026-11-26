@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 
 export default function Vacancies(){
-  const hotelId = localStorage.getItem('hotel_id')
+  const hotelId = sessionStorage.getItem('hotel_id')
   const [vacancies, setVacancies] = useState([])
   const [role, setRole] = useState('')
   const [salary, setSalary] = useState('')

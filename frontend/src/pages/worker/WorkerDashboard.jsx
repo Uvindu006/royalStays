@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Briefcase, Utensils, BedDouble, Banknote, LogOut } from 'lucide-react'
+import { Briefcase, Utensils, BedDouble, Banknote } from 'lucide-react'
 import Vacancies from './sections/Vacancies.jsx'
 import Foods from './sections/Foods.jsx'
 import Rooms from './sections/Rooms.jsx'
@@ -11,10 +11,12 @@ export default function WorkerDashboard(){
 
   useEffect(()=>{
     (async()=>{
-      const uid = localStorage.getItem('user_id')
+      const uid = sessionStorage.getItem('user_id')
       if (uid) {
         try {
-          const res = await fetch(`http://localhost:4000/api/worker/my-hotel/${uid}`)
+          const res = await fetch(`http://localhost:4000/api/worker/my-hotel/${uid}`, {
+            headers: { Authorization: `Bearer ${sessionStorage.getItem('auth_token')}` },
+          })
           const data = await res.json()
           setHasHotel(!!data.hotel_id)
           if (!data.hotel_id) setTab('vacancies')
@@ -60,7 +62,7 @@ export default function WorkerDashboard(){
         <main className="max-w-6xl mx-auto px-4 py-6">
           <div className="rounded-2xl border border-slate-200 bg-[#f0f9ff] shadow-lg">
             <div className="p-4">
-              {tab==='vacancies' && <Vacancies />}
+              {tab==='vacancies' && <Vacancies hasHotel={hasHotel} />}
               {hasHotel && tab==='foods' && <Foods />}
               {hasHotel && tab==='rooms' && <Rooms />}
               {hasHotel && tab==='payments' && <Payments />}

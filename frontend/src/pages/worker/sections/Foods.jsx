@@ -6,21 +6,21 @@ export default function Foods() {
   const [hotelId, setHotelId] = useState(null)
 
   const load = async () => {
-    let hid = localStorage.getItem('hotel_id')
+    let hid = sessionStorage.getItem('hotel_id')
     if (!hid) {
-      const uid = localStorage.getItem('user_id')
+      const uid = sessionStorage.getItem('user_id')
       if (uid) {
         const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
         if (data.hotel_id) {
           hid = String(data.hotel_id)
-          localStorage.setItem('hotel_id', hid)
+          sessionStorage.setItem('hotel_id', hid)
         }
       }
     }
 
     if (hid) {
       setHotelId(hid)
-      const { data } = await axios.get(`http://localhost:4000/api/owner/hotel/${hid}/foods`)
+      const { data } = await axios.get(`http://localhost:4000/api/worker/hotel/${hid}/foods`)
       setFoods(data)
     }
   }

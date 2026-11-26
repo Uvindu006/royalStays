@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import axios from 'axios'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth.jsx'
 
 export default function Register(){
   const [role, setRole] = useState('owner')
@@ -7,15 +9,17 @@ export default function Register(){
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
+  const { setUser } = useAuth()
+  const navigate = useNavigate()
 
   const submit = async (e) => {
     e.preventDefault()
     try{
       const { data } = await axios.post('http://localhost:4000/api/auth/register', { full_name, email, password, role })
-      localStorage.setItem('role', data.user.role)
-      localStorage.setItem('user_id', data.user.user_id)
-      if(role==='owner') window.location.href = '/owner/hotel-details'
-      else window.location.href = '/login'
+      await setUser(data.user, data.token)
+      if(role==='owner') navigate('/owner/hotel-details', { replace: true })
+      else if(role==='worker') navigate('/worker', { replace: true })
+      else navigate('/customer', { replace: true })
     }catch(err){
       setMessage(err.response?.data?.error || err.message)
     }

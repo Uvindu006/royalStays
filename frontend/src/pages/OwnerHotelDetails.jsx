@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import axios from 'axios'
+import { useNavigate } from 'react-router-dom'
 
 export default function OwnerHotelDetails(){
   const [name, setName] = useState('')
@@ -9,14 +10,14 @@ export default function OwnerHotelDetails(){
   const [opening_hours, setOpeningHours] = useState('')
   const [policies, setPolicies] = useState('')
   const [message, setMessage] = useState('')
-  const owner_id = localStorage.getItem('user_id')
+  const navigate = useNavigate()
 
   const submit = async (e) => {
     e.preventDefault()
     try{
-      const { data } = await axios.post('http://localhost:4000/api/owner/hotel', { owner_id, name, address, tax_vat, contact, opening_hours, policies })
-      localStorage.setItem('hotel_id', data.hotel_id)
-      window.location.href = '/login'
+      const { data } = await axios.post('http://localhost:4000/api/owner/hotel', { name, address, tax_vat, contact, opening_hours, policies })
+      sessionStorage.setItem('hotel_id', data.hotel_id)
+      navigate('/owner', { replace: true })
     }catch(err){
       setMessage(err.response?.data?.error || err.message)
     }
