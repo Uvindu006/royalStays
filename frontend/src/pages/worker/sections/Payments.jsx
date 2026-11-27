@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import axios from 'axios'
+import { BedDouble, CalendarDays, Check, CircleDollarSign, Receipt, UtensilsCrossed } from 'lucide-react'
+import { EmptyState, SectionHeader, Spinner, StatusBadge, Tabs, formatMoney } from '../../../ui/index.jsx'
 
 function aggregateItems(items) {
   const grouped = new Map()
@@ -30,23 +33,28 @@ export default function Payments() {
   const [hotelId, setHotelId] = useState(null)
   const [orders, setOrders] = useState([])
   const [bookings, setBookings] = useState([])
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     (async () => {
-      let hid = sessionStorage.getItem('hotel_id')
-      if (!hid) {
-        const uid = sessionStorage.getItem('user_id')
-        if (uid) {
-          const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
-          if (data.hotel_id) {
-            hid = String(data.hotel_id)
-            sessionStorage.setItem('hotel_id', hid)
+      try {
+        let hid = sessionStorage.getItem('hotel_id')
+        if (!hid) {
+          const uid = sessionStorage.getItem('user_id')
+          if (uid) {
+            const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
+            if (data.hotel_id) {
+              hid = String(data.hotel_id)
+              sessionStorage.setItem('hotel_id', hid)
+            }
           }
         }
-      }
-      if (hid) {
-        setHotelId(hid)
-        await loadData(hid)
+        if (hid) {
+          setHotelId(hid)
+          await loadData(hid)
+        }
+      } finally {
+        setLoaded(true)
       }
     })()
   }, [])
@@ -87,107 +95,130 @@ export default function Payments() {
     }
   }
 
+  const pendingCount = list => list.filter(x => x.status === 'pending').length
+
   return (
     <div className="space-y-6">
 
       {/* Header & Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-xl font-semibold text-gray-900">Payments</h3>
-        <div className="flex gap-2">
-          <TabButton active={tab === 'orders'} onClick={() => setTab('orders')}>Orders</TabButton>
-          <TabButton active={tab === 'bookings'} onClick={() => setTab('bookings')}>Bookings</TabButton>
-        </div>
-      </div>
+      <SectionHeader
+        title="Payments"
+        description="Accept incoming orders and bookings, then record payments."
+        actions={
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { value: 'orders', label: `Orders${pendingCount(orders) ? ` (${pendingCount(orders)})` : ''}`, icon: UtensilsCrossed },
+              { value: 'bookings', label: `Bookings${pendingCount(bookings) ? ` (${pendingCount(bookings)})` : ''}`, icon: BedDouble },
+            ]}
+          />
+        }
+      />
 
       {/* Orders Tab */}
       {tab === 'orders' && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {orders.map(o => (
-            <Card key={o.order_id}>
-              <CardHeader title={`Order #${o.order_id}`} status={o.status} />
-              <div className="text-sm text-gray-700">Total: Rs. {o.total_amount}</div>
-              <div className="text-xs text-gray-500">Method: {o.pickup_method}</div>
-              <div className="text-xs text-gray-500">Items:</div>
-              <ul className="list-disc list-inside text-sm space-y-1">
-                {aggregateItems(o.items).map((it, idx) => (
-                  <li key={idx}>{it.name} × {it.qty} — Rs. {it.price}</li>
-                ))}
-              </ul>
-              <div className="flex justify-end gap-2 pt-3">
-                {o.status === 'pending' && <ActionButton onClick={() => acceptOrder(o)}>Accept</ActionButton>}
-                {(o.status === 'accepted' || o.payment_id) &&
-                  <PrimaryButton onClick={() => setConfirmPay({
-                    title: `Order #${o.order_id}`,
-                    amount: o.total_amount,
-                    action: async () => {
-                      if (o.payment_id) await markPaid(o.payment_id)
-                      else {
-                        await axios.put(`http://localhost:4000/api/worker/orders/${o.order_id}/paid`)
-                        await loadData(hotelId)
-                      }
-                    },
-                  })}>Paid</PrimaryButton>}
-              </div>
-            </Card>
-          ))}
-        </div>
+        <>
+          {loaded && orders.length === 0 && <EmptyState icon={Receipt} title="No orders yet" />}
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 stagger">
+            {orders.map(o => (
+              <Card key={o.order_id}>
+                <CardHeader icon={UtensilsCrossed} title={`Order #${o.order_id}`} subtitle={`Method: ${o.pickup_method}`} status={o.status} />
+                <ul className="flex-1 space-y-1.5 border-t border-dashed border-slate-200 pt-3 text-sm">
+                  {aggregateItems(o.items).map((it, idx) => (
+                    <li key={idx} className="flex justify-between gap-3 text-slate-600">
+                      <span>{it.name} <span className="text-slate-400">× {it.qty}</span></span>
+                      <span className="tabular-nums">{formatMoney(it.price)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <CardFooter amount={o.total_amount}>
+                  {o.status === 'pending' && <ActionButton onClick={() => acceptOrder(o)}>Accept</ActionButton>}
+                  {(o.status === 'accepted' || o.payment_id) &&
+                    <PrimaryButton onClick={() => setConfirmPay({
+                      title: `Order #${o.order_id}`,
+                      amount: o.total_amount,
+                      action: async () => {
+                        if (o.payment_id) await markPaid(o.payment_id)
+                        else {
+                          await axios.put(`http://localhost:4000/api/worker/orders/${o.order_id}/paid`)
+                          await loadData(hotelId)
+                        }
+                      },
+                    })}>Paid</PrimaryButton>}
+                </CardFooter>
+              </Card>
+            ))}
+          </div>
+        </>
       )}
 
       {/* Bookings Tab */}
       {tab === 'bookings' && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {bookings.map(b => (
-            <Card key={b.booking_id}>
-              <CardHeader title={`Booking #${b.booking_id}`} status={b.status} />
-              <div className="text-sm text-gray-700">Room: {b.room_id}</div>
-              <div className="text-sm text-gray-700">Amount: Rs. {b.total_amount}</div>
-              <div className="text-xs text-gray-500">Check-in: {b.check_in ? new Date(b.check_in).toLocaleDateString('en-CA') : ''}</div>
-              <div className="text-xs text-gray-500">Check-out: {b.check_out ? new Date(b.check_out).toLocaleDateString('en-CA') : ''}</div>
-              <div className="flex justify-end gap-2 pt-3">
-                {b.status === 'pending' && <ActionButton onClick={async () => { await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/accept`); await loadData(hotelId) }}>Accept</ActionButton>}
-                {(b.status === 'accepted' || b.payment_id) &&
-                  <PrimaryButton onClick={() => setConfirmPay({
-                    title: `Booking #${b.booking_id}`,
-                    amount: b.total_amount,
-                    action: async () => {
-                      if (b.payment_id) await markPaid(b.payment_id)
-                      else {
-                        await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/paid`)
-                        await loadData(hotelId)
-                      }
-                    },
-                  })}>Paid</PrimaryButton>}
-              </div>
-            </Card>
-          ))}
-        </div>
+        <>
+          {loaded && bookings.length === 0 && <EmptyState icon={BedDouble} title="No bookings yet" />}
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 stagger">
+            {bookings.map(b => (
+              <Card key={b.booking_id}>
+                <CardHeader icon={BedDouble} title={`Booking #${b.booking_id}`} subtitle={`Room: ${b.room_id}`} status={b.status} />
+                <div className="flex flex-1 items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
+                  <CalendarDays size={15} className="text-brand-500" />
+                  <span className="tabular-nums">{b.check_in ? new Date(b.check_in).toLocaleDateString('en-CA') : ''}</span>
+                  <span className="text-slate-400">→</span>
+                  <span className="tabular-nums">{b.check_out ? new Date(b.check_out).toLocaleDateString('en-CA') : ''}</span>
+                </div>
+                <CardFooter amount={b.total_amount}>
+                  {b.status === 'pending' && <ActionButton onClick={async () => { await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/accept`); await loadData(hotelId) }}>Accept</ActionButton>}
+                  {(b.status === 'accepted' || b.payment_id) &&
+                    <PrimaryButton onClick={() => setConfirmPay({
+                      title: `Booking #${b.booking_id}`,
+                      amount: b.total_amount,
+                      action: async () => {
+                        if (b.payment_id) await markPaid(b.payment_id)
+                        else {
+                          await axios.put(`http://localhost:4000/api/worker/bookings/${b.booking_id}/paid`)
+                          await loadData(hotelId)
+                        }
+                      },
+                    })}>Paid</PrimaryButton>}
+                </CardFooter>
+              </Card>
+            ))}
+          </div>
+        </>
       )}
 
-      {/* Confirm Paid */}
-      {confirmPay && (
+      {/* Confirm Paid (portaled so animated ancestors can't become its containing block) */}
+      {confirmPay && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-brand-950/50 px-4 backdrop-blur-sm animate-fade-in"
           onClick={() => !paying && setConfirmPay(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4"
+            className="w-full max-w-sm space-y-5 rounded-3xl bg-white p-6 text-center shadow-2xl animate-scale-in"
             onClick={e => e.stopPropagation()}
           >
-            <h4 className="text-lg font-semibold text-gray-900">Confirm payment</h4>
-            <p className="text-sm text-gray-700">
-              Mark <span className="font-medium">{confirmPay.title}</span> as paid
-              (Rs. {confirmPay.amount})? This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-600 ring-8 ring-emerald-50/50">
+              <CircleDollarSign size={28} />
+            </div>
+            <div>
+              <h4 className="text-lg font-bold">Confirm payment</h4>
+              <p className="mt-2 text-sm text-slate-600">
+                Mark <span className="font-semibold text-slate-900">{confirmPay.title}</span> as paid
+                (<span className="font-semibold text-slate-900">{formatMoney(confirmPay.amount)}</span>)? This cannot be undone.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
               <ActionButton onClick={() => setConfirmPay(null)} disabled={paying}>Cancel</ActionButton>
               <PrimaryButton onClick={runConfirmedPay} disabled={paying}>
-                {paying ? 'Saving…' : 'Yes, mark paid'}
+                {paying ? <><Spinner /> Saving…</> : 'Yes, mark paid'}
               </PrimaryButton>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>
@@ -195,52 +226,44 @@ export default function Payments() {
 }
 
 // Reusable components
-function TabButton({ active, children, onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`px-4 py-2 rounded-lg text-sm font-medium border transition
-        ${active
-          ? 'bg-blue-600 text-white border-blue-600'
-          : 'bg-white text-gray-700 border-slate-300 hover:bg-gray-100'}
-      `}
-    >
-      {children}
-    </button>
-  )
-}
-
 function Card({ children }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 hover:shadow-md transition space-y-2">
+    <div className="card card-hover flex flex-col gap-3 p-5">
       {children}
     </div>
   )
 }
 
-function CardHeader({ title, status }) {
-  const statusColors = {
-    pending: 'bg-yellow-100 text-yellow-700',
-    accepted: 'bg-blue-100 text-blue-700',
-    paid: 'bg-green-100 text-green-700',
-  }
+function CardHeader({ icon: Icon, title, subtitle, status }) {
   return (
-    <div className="flex items-center justify-between mb-2">
-      <div className="font-medium text-gray-900">{title}</div>
-      <span className={`px-3 py-1 text-xs font-semibold rounded-full uppercase ${statusColors[status] || 'bg-slate-100 text-slate-700'}`}>
-        {status}
-      </span>
+    <div className="flex items-start justify-between gap-3">
+      <div className="flex items-center gap-3">
+        <span className="icon-tile h-10 w-10"><Icon size={18} /></span>
+        <div>
+          <div className="font-semibold text-slate-900">{title}</div>
+          <div className="text-xs capitalize text-slate-500">{subtitle}</div>
+        </div>
+      </div>
+      <StatusBadge status={status} />
+    </div>
+  )
+}
+
+function CardFooter({ amount, children }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+      <div>
+        <div className="text-xs text-slate-500">Total</div>
+        <div className="text-lg font-bold text-slate-900 tabular-nums">{formatMoney(amount)}</div>
+      </div>
+      <div className="flex gap-2">{children}</div>
     </div>
   )
 }
 
 function ActionButton({ children, onClick, disabled }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm hover:bg-slate-50 transition disabled:opacity-50"
-    >
+    <button onClick={onClick} disabled={disabled} className="btn btn-secondary btn-sm">
       {children}
     </button>
   )
@@ -248,12 +271,8 @@ function ActionButton({ children, onClick, disabled }) {
 
 function PrimaryButton({ children, onClick, disabled }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition disabled:opacity-50"
-    >
-      {children}
+    <button onClick={onClick} disabled={disabled} className="btn btn-success btn-sm">
+      {!disabled && <Check size={14} />}{children}
     </button>
   )
 }

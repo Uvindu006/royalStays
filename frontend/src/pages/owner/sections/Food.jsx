@@ -1,15 +1,22 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
+import { Plus, Save, UtensilsCrossed } from 'lucide-react'
+import { EmptyState, SectionHeader, StatusBadge } from '../../../ui/index.jsx'
 
 export default function Food(){
   const hotelId = sessionStorage.getItem('hotel_id')
   const [foods, setFoods] = useState([])
+  const [loaded, setLoaded] = useState(false)
   const [food_name, setFoodName] = useState('')
   const [price, setPrice] = useState('')
 
   const load = async ()=>{
-    const { data } = await axios.get(`http://localhost:4000/api/owner/hotel/${hotelId}/foods`)
-    setFoods(data)
+    try {
+      const { data } = await axios.get(`http://localhost:4000/api/owner/hotel/${hotelId}/foods`)
+      setFoods(data)
+    } finally {
+      setLoaded(true)
+    }
   }
   useEffect(()=>{ load() },[])
 
@@ -23,26 +30,47 @@ export default function Food(){
   }
 
   return (
-    <div className="space-y-4">
-      <h3 className="text-lg font-medium">Food Items</h3>
-      <div className="rounded-lg border border-slate-200 bg-white p-3 flex flex-col sm:flex-row gap-2">
-        <input className="flex-1 rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" placeholder="Food name" value={food_name} onChange={e=>setFoodName(e.target.value)} />
-        <input className="w-32 rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" placeholder="Price" value={price} onChange={e=>setPrice(e.target.value)} />
-        <button className="rounded-md bg-[var(--primary)] px-3 py-2 text-sm text-white hover:opacity-90" onClick={add}>Add</button>
-      </div>
-    
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="space-y-6">
+      <SectionHeader title="Food Items" description="Add dishes to your menu and keep prices current." />
+
+      <form
+        onSubmit={e=>{ e.preventDefault(); add() }}
+        className="card grid items-end gap-3 p-5 sm:grid-cols-[1fr_10rem_auto]"
+      >
+        <div>
+          <label className="label" htmlFor="food-name">Food name</label>
+          <input id="food-name" className="input" placeholder="Chicken kottu" value={food_name} onChange={e=>setFoodName(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="food-price">Price (Rs.)</label>
+          <input id="food-price" className="input" placeholder="Price" value={price} onChange={e=>setPrice(e.target.value)} />
+        </div>
+        <button type="submit" className="btn btn-primary"><Plus size={16} /> Add</button>
+      </form>
+
+      {loaded && foods.length === 0 && (
+        <EmptyState icon={UtensilsCrossed} title="Your menu is empty" text="Add your first dish using the form above." />
+      )}
+
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 stagger">
         {foods.map(f=> (
-          <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2" key={f.food_id}>
-            <input className="w-full rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" value={f.food_name} onChange={e=>setFoods(foods.map(x=>x.food_id===f.food_id?{...x, food_name:e.target.value}:x))} />
-            <input className="w-full rounded-md bg-white border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[var(--primary)]" value={f.price} onChange={e=>setFoods(foods.map(x=>x.food_id===f.food_id?{...x, price:e.target.value}:x))} />
-            {f.status && (
-              <div className="inline-flex items-center rounded-md border border-slate-300 px-2 py-1 text-sm font-medium text-slate-700">
-                {f.status.toString().toLowerCase().replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}
-              </div>
-            )}
-            <div className="flex justify-end">
-              <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-sky-50" onClick={()=>update(f)}>Save</button>
+          <div className="card card-hover space-y-3 p-5" key={f.food_id}>
+            <div className="flex items-center justify-between">
+              <span className="icon-tile h-10 w-10 bg-gradient-to-br from-gold-50 to-gold-100 text-gold-600">
+                <UtensilsCrossed size={18} />
+              </span>
+              {f.status && <StatusBadge status={f.status} />}
+            </div>
+            <div>
+              <label className="label">Name</label>
+              <input className="input" value={f.food_name} onChange={e=>setFoods(foods.map(x=>x.food_id===f.food_id?{...x, food_name:e.target.value}:x))} />
+            </div>
+            <div>
+              <label className="label">Price (Rs.)</label>
+              <input className="input" value={f.price} onChange={e=>setFoods(foods.map(x=>x.food_id===f.food_id?{...x, price:e.target.value}:x))} />
+            </div>
+            <div className="flex justify-end pt-1">
+              <button className="btn btn-secondary btn-sm" onClick={()=>update(f)}><Save size={14} /> Save</button>
             </div>
           </div>
         ))}

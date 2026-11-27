@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import axios from 'axios'
+import { ArrowLeft, PackageCheck, Truck, UtensilsCrossed, Wallet } from 'lucide-react'
+import { EmptyState, PageLoader, Spinner, StatusBadge, formatMoney } from '../../ui/index.jsx'
 
 function aggregateItems(items) {
   const grouped = new Map()
@@ -30,6 +32,7 @@ export default function OrderDetails(){
   const { orderId } = useParams()
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [cancelling, setCancelling] = useState(false)
 
   const load = async()=>{
     try {
@@ -45,108 +48,93 @@ export default function OrderDetails(){
   useEffect(()=>{ load() },[orderId])
 
   const cancel = async()=>{
-    await axios.put(
-      `http://localhost:4000/api/customer/orders/${orderId}/cancel`
-    )
-    await load()
+    setCancelling(true)
+    try {
+      await axios.put(
+        `http://localhost:4000/api/customer/orders/${orderId}/cancel`
+      )
+      await load()
+    } finally {
+      setCancelling(false)
+    }
   }
 
-  if (loading)
-    return (
-      <div className="flex justify-center py-10 text-slate-500 text-sm">
-        Loading order details…
-      </div>
-    )
+  if (loading) return <PageLoader label="Loading order details…" />
 
   if (!order)
     return (
-      <div className="max-w-lg mx-auto rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
-        Order not found.
+      <div className="mx-auto max-w-lg">
+        <EmptyState icon={UtensilsCrossed} title="Order not found." />
       </div>
     )
 
-  const statusColor =
-    order.status === 'pending'
-      ? 'bg-amber-100 text-amber-700'
-      : order.status === 'cancelled'
-      ? 'bg-rose-100 text-rose-700'
-      : 'bg-emerald-100 text-emerald-700'
+  const PickupIcon = order.pickup_method === 'delivery' ? Truck : PackageCheck
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-slate-800">
-          Order #{order.order_id}
-        </h1>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <Link to={`/customer/hotel/${order.hotel_id}`} state={{ tab: 'foods' }} aria-label="Back to foods" className="btn btn-ghost btn-sm -ml-3 group">
+        <ArrowLeft size={16} className="transition-transform group-hover:-translate-x-1" />
+        Back to foods
+      </Link>
 
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-medium uppercase ${statusColor}`}
-        >
-          {order.status}
-        </span>
-      </div>
-
-      {/* Order card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="grid sm:grid-cols-2 gap-3 text-sm">
-          <div>
-            <div className="text-slate-500">Total Amount</div>
-            <div className="font-medium text-slate-800">
-              Rs. {order.total_amount}
+      <div className="card overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-brand-50 to-white px-6 py-5">
+          <div className="flex items-center gap-3">
+            <span className="icon-tile"><UtensilsCrossed size={20} /></span>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Food order</p>
+              <h1 className="text-xl font-bold">Order #{order.order_id}</h1>
             </div>
           </div>
-
-          <div>
-            <div className="text-slate-500">Pickup Method</div>
-            <div className="font-medium capitalize text-slate-800">
-              {order.pickup_method}
-            </div>
-          </div>
+          <StatusBadge status={order.status} />
         </div>
 
-        {/* Items */}
-        <div>
-          <div className="text-xs uppercase tracking-wide text-slate-500 mb-2">
-            Items
+        <div className="space-y-6 p-6">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="panel flex items-center gap-3 p-4">
+              <Wallet size={20} className="text-brand-500" />
+              <div>
+                <div className="text-xs text-slate-500">Total Amount</div>
+                <div className="font-bold text-slate-900 tabular-nums">{formatMoney(order.total_amount)}</div>
+              </div>
+            </div>
+            <div className="panel flex items-center gap-3 p-4">
+              <PickupIcon size={20} className="text-brand-500" />
+              <div>
+                <div className="text-xs text-slate-500">Pickup Method</div>
+                <div className="font-bold capitalize text-slate-900">{order.pickup_method}</div>
+              </div>
+            </div>
           </div>
 
-          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-            {aggregateItems(order.items).map((it, idx)=> (
-                <li
-                  key={idx}
-                  className="flex justify-between px-4 py-2 text-sm"
-                >
+          {/* Items */}
+          <div>
+            <div className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Items</div>
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 stagger">
+              {aggregateItems(order.items).map((it, idx)=> (
+                <li key={idx} className="flex justify-between px-4 py-3 text-sm transition-colors hover:bg-slate-50">
                   <span className="text-slate-700">
-                    {it.name} × {it.qty}
+                    {it.name} <span className="text-slate-400">× {it.qty}</span>
                   </span>
-                  <span className="text-slate-600">
-                    Rs. {it.price}
-                  </span>
+                  <span className="font-medium text-slate-700 tabular-nums">{formatMoney(it.price)}</span>
                 </li>
-            ))}
-          </ul>
-        </div>
+              ))}
+              <li className="flex justify-between bg-slate-50 px-4 py-3 text-sm font-bold text-slate-900">
+                <span>Total</span>
+                <span className="tabular-nums">{formatMoney(order.total_amount)}</span>
+              </li>
+            </ul>
+          </div>
 
-        {/* Actions */}
-        <div className="flex justify-end gap-3 pt-3">
+          {/* Actions */}
           {order.status === 'pending' && (
-            <button
-              onClick={cancel}
-              className="rounded-md border border-rose-300 text-rose-600 px-4 py-2 text-sm hover:bg-rose-50"
-            >
-              Cancel Order
-            </button>
+            <div className="flex justify-end border-t border-slate-100 pt-5">
+              <button onClick={cancel} disabled={cancelling} className="btn btn-soft-danger">
+                {cancelling && <Spinner />} Cancel Order
+              </button>
+            </div>
           )}
-
-          <Link
-            to={`/customer/hotel/${order.hotel_id}`}
-            aria-label="Back to hotel"
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white/70 backdrop-blur px-4 py-2 text-sm font-medium text-indigo-700 shadow-sm hover:bg-indigo-50 hover:border-indigo-300 transition"
-          >
-            <span>←</span>
-            <span>Back to hotel</span>
-          </Link>
         </div>
       </div>
     </div>

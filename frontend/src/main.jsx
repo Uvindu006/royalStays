@@ -4,7 +4,10 @@ import { BrowserRouter } from 'react-router-dom'
 import axios from 'axios'
 import App from './pages/App.jsx'
 import { AuthProvider } from './auth.jsx'
+import { installRipple } from './ui/ripple.js'
 import './index.css'
+
+installRipple()
 
 axios.interceptors.request.use(config => {
   if (config.url?.startsWith('http://localhost:4000/api/')) {

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
+import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Moon } from 'lucide-react'
+import { EmptyState, PageLoader, StatusBadge, formatMoney } from '../../ui/index.jsx'
 
 export default function BookingDetails(){
   const { bookingId } = useParams()
@@ -18,8 +20,12 @@ export default function BookingDetails(){
     })()
   },[bookingId])
 
-  if (loading) return <div>Loading...</div>
-  if (!booking) return <div className="rounded-md border border-slate-200 bg-white p-3">Booking not found.</div>
+  if (loading) return <PageLoader label="Loading booking…" />
+  if (!booking) return (
+    <div className="mx-auto max-w-lg">
+      <EmptyState icon={BedDouble} title="Booking not found." />
+    </div>
+  )
 
   const nights = (()=>{
     const ci = new Date(booking.check_in)
@@ -42,33 +48,78 @@ export default function BookingDetails(){
     }
   }
 
+  const fmt = d => new Date(d).toLocaleDateString('en-CA')
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-medium">Booking #{booking.booking_id}</h3>
-        <span className="text-xs uppercase border border-slate-300 rounded px-2 py-1">{booking.status}</span>
-      </div>
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2">
-        <div className="text-sm">Room: {booking.room_number}</div>
-        <div className="text-sm">Bed type: {booking.bed_type}</div>
-        <div className="text-sm">Check-in: {new Date(booking.check_in).toLocaleDateString('en-CA')}</div>
-        <div className="text-sm">Check-out: {new Date(booking.check_out).toLocaleDateString('en-CA')}</div>
-        <div className="text-sm">Nights: {nights}</div>
-        <div className="text-sm">Price per night: Rs. {booking.price}</div>
-        <div className="text-sm font-medium">Total: Rs. {total}</div>
-        <div className="flex justify-end pt-2 gap-2">
+    <div className="mx-auto max-w-2xl space-y-6">
+      <Link to={roomsPage} state={{ tab: 'rooms' }} aria-label="Back to rooms" className="btn btn-ghost btn-sm -ml-3 group">
+        <ArrowLeft size={16} className="transition-transform group-hover:-translate-x-1" />
+        Back to rooms
+      </Link>
+
+      <div className="card overflow-hidden">
+        <div className="relative overflow-hidden bg-gradient-to-br from-brand-700 via-brand-800 to-brand-950 px-6 py-6 text-white">
+          <div className="absolute -right-10 -top-14 h-44 w-44 rounded-full bg-gold-300/20 blur-3xl" />
+          <div className="relative flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="grid h-12 w-12 place-items-center rounded-xl bg-white/10 text-gold-300 ring-1 ring-white/15">
+                <BedDouble size={22} />
+              </span>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-white/60">Room booking</p>
+                <h3 className="text-xl font-bold text-white">Booking #{booking.booking_id}</h3>
+              </div>
+            </div>
+            <StatusBadge status={booking.status} className="bg-white" />
+          </div>
+        </div>
+
+        <div className="space-y-6 p-6">
+          {/* Stay timeline */}
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl border border-slate-200 p-4">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs text-slate-500"><CalendarDays size={13} /> Check-in</div>
+              <div className="mt-1 font-bold text-slate-900 tabular-nums">{fmt(booking.check_in)}</div>
+            </div>
+            <div className="flex flex-col items-center gap-1 text-xs font-semibold text-brand-600">
+              <span className="flex items-center gap-1"><Moon size={13} /> {nights} night{nights === 1 ? '' : 's'}</span>
+              <ArrowRight size={16} className="text-slate-300" />
+            </div>
+            <div className="text-right">
+              <div className="flex items-center justify-end gap-1.5 text-xs text-slate-500"><CalendarDays size={13} /> Check-out</div>
+              <div className="mt-1 font-bold text-slate-900 tabular-nums">{fmt(booking.check_out)}</div>
+            </div>
+          </div>
+
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm stagger">
+            <div>
+              <dt className="text-xs text-slate-500">Room</dt>
+              <dd className="font-semibold text-slate-900">{booking.room_number}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-500">Bed type</dt>
+              <dd className="font-semibold capitalize text-slate-900">{booking.bed_type}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-500">Nights</dt>
+              <dd className="font-semibold text-slate-900">{nights}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-500">Price per night</dt>
+              <dd className="font-semibold text-slate-900 tabular-nums">{formatMoney(booking.price)}</dd>
+            </div>
+          </dl>
+
+          <div className="flex items-center justify-between rounded-2xl bg-brand-50 px-5 py-4">
+            <span className="text-sm font-semibold text-brand-800">Total</span>
+            <span className="text-2xl font-bold text-brand-900 tabular-nums">{formatMoney(total)}</span>
+          </div>
+
           {booking.status==='pending' && (
-            <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100" onClick={cancel}>Cancel</button>
+            <div className="flex justify-end border-t border-slate-100 pt-5">
+              <button className="btn btn-soft-danger" onClick={cancel}>Cancel</button>
+            </div>
           )}
-          <Link
-            to={roomsPage}
-            state={{ tab: 'rooms' }}
-            aria-label="Back to rooms"
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white/70 backdrop-blur px-3 py-1.5 text-sm font-medium text-indigo-700 shadow-sm hover:bg-indigo-50 hover:border-indigo-300 transition"
-          >
-            <span>←</span>
-            <span>Back to rooms</span>
-          </Link>
         </div>
       </div>
     </div>

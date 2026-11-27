@@ -1,30 +1,38 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
+import { BedDouble, CalendarCheck, ChevronDown, Save, Search } from 'lucide-react'
+import { Alert, EmptyState, SectionHeader, Spinner, StatusBadge, formatMoney } from '../../../ui/index.jsx'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState([])
   const [hotelId, setHotelId] = useState(null)
   const [openId, setOpenId] = useState(null)
+  const [loaded, setLoaded] = useState(false)
+  const [checking, setChecking] = useState(false)
 
   useEffect(() => {
     (async () => {
-      let hid = sessionStorage.getItem('hotel_id')
-      if (!hid) {
-        const uid = sessionStorage.getItem('user_id')
-        if (uid) {
-          const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
-          if (data.hotel_id) {
-            hid = String(data.hotel_id)
-            sessionStorage.setItem('hotel_id', hid)
+      try {
+        let hid = sessionStorage.getItem('hotel_id')
+        if (!hid) {
+          const uid = sessionStorage.getItem('user_id')
+          if (uid) {
+            const { data } = await axios.get(`http://localhost:4000/api/worker/my-hotel/${uid}`)
+            if (data.hotel_id) {
+              hid = String(data.hotel_id)
+              sessionStorage.setItem('hotel_id', hid)
+            }
           }
         }
-      }
-      if (hid) {
-        setHotelId(hid)
-        const { data: roomsData } = await axios.get(
-          `http://localhost:4000/api/worker/hotel/${hid}/rooms`
-        )
-        setRooms(roomsData)
+        if (hid) {
+          setHotelId(hid)
+          const { data: roomsData } = await axios.get(
+            `http://localhost:4000/api/worker/hotel/${hid}/rooms`
+          )
+          setRooms(roomsData)
+        }
+      } finally {
+        setLoaded(true)
       }
     })()
   }, [])
@@ -84,17 +92,22 @@ export default function Rooms() {
   const check = async () => {
     if (!hotelId) return
     setDrafts({})
-    if (checkIn && checkOut) {
-      const { data } = await axios.get(
-        `http://localhost:4000/api/worker/hotel/${hotelId}/rooms`,
-        { params: { check_in: checkIn, check_out: checkOut } }
-      )
-      setRooms(data)
-    } else {
-      const { data: roomsData } = await axios.get(
-        `http://localhost:4000/api/worker/hotel/${hotelId}/rooms`
-      )
-      setRooms(roomsData)
+    setChecking(true)
+    try {
+      if (checkIn && checkOut) {
+        const { data } = await axios.get(
+          `http://localhost:4000/api/worker/hotel/${hotelId}/rooms`,
+          { params: { check_in: checkIn, check_out: checkOut } }
+        )
+        setRooms(data)
+      } else {
+        const { data: roomsData } = await axios.get(
+          `http://localhost:4000/api/worker/hotel/${hotelId}/rooms`
+        )
+        setRooms(roomsData)
+      }
+    } finally {
+      setChecking(false)
     }
   }
 
@@ -129,164 +142,151 @@ export default function Rooms() {
     <div className="space-y-6">
 
       {/* Header & Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h3 className="text-xl font-semibold text-gray-900">Rooms</h3>
-          <p className="text-sm text-gray-500">Manage room availability & bookings</p>
-        </div>
+      <SectionHeader title="Rooms" description="Manage room availability & bookings" />
 
-        <div className="flex items-center gap-2 bg-white rounded-xl border border-slate-200 px-3 py-2 shadow-sm">
-          <input
-            type="date"
-            className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-            value={checkIn}
-            onChange={e => setCheckIn(e.target.value)}
-          />
-          <input
-            type="date"
-            className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-            value={checkOut}
-            onChange={e => setCheckOut(e.target.value)}
-          />
-          <button
-            onClick={check}
-            className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 transition"
-          >
-            Check
-          </button>
+      <div className="card flex flex-wrap items-end gap-3 p-4">
+        <div className="min-w-36 flex-1">
+          <label className="label" htmlFor="worker-check-in">Check-in</label>
+          <input id="worker-check-in" type="date" className="input" value={checkIn} onChange={e => setCheckIn(e.target.value)} />
         </div>
+        <div className="min-w-36 flex-1">
+          <label className="label" htmlFor="worker-check-out">Check-out</label>
+          <input id="worker-check-out" type="date" className="input" value={checkOut} onChange={e => setCheckOut(e.target.value)} />
+        </div>
+        <button onClick={check} disabled={checking} className="btn btn-primary">
+          {checking ? <Spinner /> : <Search size={16} />} Check
+        </button>
       </div>
 
       {/* No Hotel */}
-      {!hotelId && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          No assigned hotel found for this worker.
-        </div>
+      {loaded && !hotelId && (
+        <Alert tone="warning">No assigned hotel found for this worker.</Alert>
+      )}
+
+      {loaded && hotelId && rooms.length === 0 && (
+        <EmptyState icon={BedDouble} title="No rooms found" />
       )}
 
       {/* Rooms Grid */}
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {rooms.map(r => (
-          <div
-            key={r.room_id}
-            className="rounded-2xl border border-slate-200 bg-white shadow-sm hover:shadow-md transition"
-          >
-
-            {/* Card Header */}
-            <button
-              className="w-full flex items-center justify-between px-5 py-4 text-left"
-              onClick={() => setOpenId(openId === r.room_id ? null : r.room_id)}
+      <div className="grid items-start gap-5 sm:grid-cols-2 lg:grid-cols-3 stagger">
+        {rooms.map(r => {
+          const open = openId === r.room_id
+          return (
+            <div
+              key={r.room_id}
+              className={`card overflow-hidden ${open ? 'ring-2 ring-brand-200' : 'card-hover'}`}
             >
-              <span className="font-medium text-gray-900">
-                Room {r.room_number}
-              </span>
 
-              <span className={`
-                rounded-full px-3 py-1 text-xs font-semibold uppercase
-                ${
-                  r.status === 'available' ? 'bg-green-100 text-green-700' :
-                  r.status === 'booked' ? 'bg-blue-100 text-blue-700' :
-                  r.status === 'pending' ? 'bg-yellow-100 text-yellow-700' :
-                  'bg-slate-100 text-slate-700'
-                }
-              `}>
-                {r.status}
-              </span>
-            </button>
+              {/* Card Header */}
+              <button
+                aria-expanded={open}
+                className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-slate-50 active:bg-slate-100"
+                onClick={() => setOpenId(open ? null : r.room_id)}
+              >
+                <span className="flex items-center gap-3">
+                  <span className="icon-tile h-10 w-10"><BedDouble size={18} /></span>
+                  <span className="font-semibold text-slate-900">Room {r.room_number}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <StatusBadge status={r.status} />
+                  <ChevronDown size={18} className={`text-slate-400 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
+                </span>
+              </button>
 
-            {/* Expandable Content */}
-            {openId === r.room_id && (
-              <div className="border-t border-slate-200 p-5 space-y-4">
+              {/* Expandable Content */}
+              {open && (
+                <div className="space-y-4 border-t border-slate-100 bg-slate-50/50 p-5 animate-slide-down">
 
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <Info label="Room Number" value={r.room_number} />
-                  <Info label="Bed Type" value={r.bed_type} />
-                  <Info label="Price" value={r.price} />
-                </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <Info label="Room Number" value={r.room_number} />
+                    <Info label="Bed Type" value={r.bed_type} />
+                    <Info label="Price" value={r.price ? formatMoney(r.price) : ''} />
+                  </div>
 
-                <div>
-                  <label className="text-xs font-medium text-gray-500">
-                    Availability
-                  </label>
-                  <select
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    value={drafts[r.room_id] ?? (r.status || 'available')}
-                    disabled={r.status === 'pending' || r.status === 'booked'}
-                    title={
-                      r.status === 'pending'
-                        ? 'Availability cannot be changed while booking is pending.'
-                        : r.status === 'booked'
-                        ? 'Availability cannot be changed while room is booked.'
-                        : undefined
-                    }
-                    onChange={e =>
-                      setDrafts(d => ({ ...d, [r.room_id]: e.target.value }))
-                    }
-                  >
-                    <option>available</option>
-                    {/* Booked/pending come only from real bookings (Book button or customers); shown so those rooms display correctly */}
-                    {r.status === 'booked' && <option disabled>booked</option>}
-                    <option disabled>pending</option>
-                    <option disabled={!hasDates()}>cleaning</option>
-                  </select>
-                  {!hasDates() && r.status !== 'pending' && r.status !== 'booked' && (
-                    <p className="mt-1 text-xs text-gray-500">
-                      Select check-in and check-out dates at the top to set a status other than available.
-                    </p>
+                  <div>
+                    <label className="label">
+                      Availability
+                    </label>
+                    <select
+                      className="input"
+                      value={drafts[r.room_id] ?? (r.status || 'available')}
+                      disabled={r.status === 'pending' || r.status === 'booked'}
+                      title={
+                        r.status === 'pending'
+                          ? 'Availability cannot be changed while booking is pending.'
+                          : r.status === 'booked'
+                          ? 'Availability cannot be changed while room is booked.'
+                          : undefined
+                      }
+                      onChange={e =>
+                        setDrafts(d => ({ ...d, [r.room_id]: e.target.value }))
+                      }
+                    >
+                      <option>available</option>
+                      {/* Booked/pending come only from real bookings (Book button or customers); shown so those rooms display correctly */}
+                      {r.status === 'booked' && <option disabled>booked</option>}
+                      <option disabled>pending</option>
+                      <option disabled={!hasDates()}>cleaning</option>
+                    </select>
+                    {!hasDates() && r.status !== 'pending' && r.status !== 'booked' && (
+                      <p className="mt-1.5 text-xs text-slate-500">
+                        Select check-in and check-out dates at the top to set a status other than available.
+                      </p>
+                    )}
+                  </div>
+
+                  {r.status === 'pending' && r.pending_booking_id && (
+                    <Alert tone="warning">
+                      <div className="font-semibold">Pending booking #{r.pending_booking_id}</div>
+                      <div>Check-in: {fmt(r.pending_check_in)}</div>
+                      <div>Check-out: {fmt(r.pending_check_out)}</div>
+                    </Alert>
                   )}
+
+                  {r.status === 'booked' && (r.period_check_in || r.current_check_in) && (
+                    <Alert tone="info">
+                      Booked from {fmt(r.period_check_in || r.current_check_in)} to {fmt(r.period_check_out || r.current_check_out)}
+                    </Alert>
+                  )}
+
+                  {r.status !== 'pending' && r.status !== 'booked' && r.period_check_in && r.period_check_out && (
+                    <div className="text-xs text-slate-500">
+                      Selected booking period: {fmt(r.period_check_in)} → {fmt(r.period_check_out)}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      onClick={() => saveStatus(r)}
+                      disabled={
+                        r.status === 'pending' || r.status === 'booked' ||
+                        savingRoomId !== null ||
+                        !drafts[r.room_id] || drafts[r.room_id] === r.status
+                      }
+                      className="btn btn-secondary"
+                    >
+                      {savingRoomId === r.room_id ? <Spinner /> : <Save size={16} />} Save
+                    </button>
+
+                    <button
+                      className="btn btn-primary"
+                      disabled={
+                        bookingRoomId !== null ||
+                        r.status === 'booked' ||
+                        (r.status === 'pending' && !r.pending_booking_id)
+                      }
+                      title={r.status === 'booked' ? 'This room is already booked.' : undefined}
+                      onClick={() => bookRoom(r)}
+                    >
+                      {bookingRoomId === r.room_id ? <Spinner /> : <CalendarCheck size={16} />} Book
+                    </button>
+                  </div>
+
                 </div>
-
-                {r.status === 'pending' && r.pending_booking_id && (
-                  <div className="text-sm text-gray-700">
-                    <div>Pending booking #{r.pending_booking_id}</div>
-                    <div>Check-in: {fmt(r.pending_check_in)}</div>
-                    <div>Check-out: {fmt(r.pending_check_out)}</div>
-                  </div>
-                )}
-
-                {r.status === 'booked' && (r.period_check_in || r.current_check_in) && (
-                  <div className="text-sm text-gray-700">
-                    Booked from {fmt(r.period_check_in || r.current_check_in)} to {fmt(r.period_check_out || r.current_check_out)}
-                  </div>
-                )}
-
-                {r.status !== 'pending' && r.status !== 'booked' && r.period_check_in && r.period_check_out && (
-                  <div className="text-xs text-gray-500">
-                    Selected booking period: {fmt(r.period_check_in)} → {fmt(r.period_check_out)}
-                  </div>
-                )}
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    onClick={() => saveStatus(r)}
-                    disabled={
-                      r.status === 'pending' || r.status === 'booked' ||
-                      savingRoomId !== null ||
-                      !drafts[r.room_id] || drafts[r.room_id] === r.status
-                    }
-                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    Save
-                  </button>
-
-                  <button
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600"
-                    disabled={
-                      bookingRoomId !== null ||
-                      r.status === 'booked' ||
-                      (r.status === 'pending' && !r.pending_booking_id)
-                    }
-                    title={r.status === 'booked' ? 'This room is already booked.' : undefined}
-                    onClick={() => bookRoom(r)}
-                  >
-                    Book
-                  </button>
-                </div>
-
-              </div>
-            )}
-          </div>
-        ))}
+              )}
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -294,13 +294,9 @@ export default function Rooms() {
 
 function Info({ label, value }) {
   return (
-    <div>
-      <label className="text-xs font-medium text-gray-500">{label}</label>
-      <input
-        disabled
-        value={value || ''}
-        className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-      />
+    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+      <div className="text-[11px] font-medium text-slate-500">{label}</div>
+      <div className="truncate text-sm font-semibold capitalize text-slate-900">{value || '—'}</div>
     </div>
   )
 }
