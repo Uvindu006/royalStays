@@ -3,7 +3,7 @@ import axios from 'axios'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Building2, Check, HardHat, Lock, Mail, User, UserRound } from 'lucide-react'
 import { useAuth } from '../auth.jsx'
-import { Alert, Spinner } from '../ui/index.jsx'
+import { Spinner, toast } from '../ui/index.jsx'
 import AuthLayout from './AuthLayout.jsx'
 
 const roles = [
@@ -18,14 +18,12 @@ export default function Register(){
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [message, setMessage] = useState('')
   const { setUser } = useAuth()
   const navigate = useNavigate()
 
   const submit = async (e) => {
     e.preventDefault()
     setSubmitting(true)
-    setMessage('')
     try{
       const { data } = await axios.post('http://localhost:4000/api/auth/register', { full_name, email, password, role })
       await setUser(data.user, data.token)
@@ -33,7 +31,7 @@ export default function Register(){
       else if(role==='worker') navigate('/worker', { replace: true })
       else navigate('/customer', { replace: true })
     }catch(err){
-      setMessage(err.response?.data?.error || err.message)
+      toast(err.response?.data?.error || err.message, { tone: 'error' })
       setSubmitting(false)
     }
   }
@@ -120,7 +118,6 @@ export default function Register(){
           </div>
         </div>
 
-        {message && <Alert tone="error">{message}</Alert>}
 
         <button type="submit" className="btn btn-primary btn-lg btn-block group" disabled={submitting}>
           {submitting ? <><Spinner /> Creating account…</> : (

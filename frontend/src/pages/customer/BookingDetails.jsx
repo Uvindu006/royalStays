@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { ArrowLeft, ArrowRight, BedDouble, CalendarDays, Moon } from 'lucide-react'
-import { EmptyState, PageLoader, StatusBadge, formatMoney } from '../../ui/index.jsx'
+import { EmptyState, PageLoader, StatusBadge, formatMoney, showAlert, showConfirm } from '../../ui/index.jsx'
 
 export default function BookingDetails(){
   const { bookingId } = useParams()
@@ -39,12 +39,12 @@ export default function BookingDetails(){
   const roomsPage = `/customer/hotel/${booking.hotel_id}`
 
   const cancel = async()=>{
-    if (!window.confirm(`Cancel booking #${booking.booking_id}?`)) return
+    if (!(await showConfirm(`Cancel booking #${booking.booking_id}?`, { title: 'Cancel booking?', tone: 'error', confirmText: 'Yes, cancel', cancelText: 'Keep booking' }))) return
     try {
       await axios.put(`http://localhost:4000/api/customer/bookings/${booking.booking_id}/cancel`)
       navigate(roomsPage, { state: { tab: 'rooms', message: 'Booking cancelled.' } })
     } catch (error) {
-      alert(error.response?.data?.error || 'Failed to cancel booking.')
+      showAlert(error.response?.data?.error || 'Failed to cancel booking.', { tone: 'error' })
     }
   }
 

@@ -6,7 +6,7 @@ import {
   ArrowLeft, BedDouble, Bike, CalendarDays, ChevronDown, MapPin, Minus, Plus, Search, ShoppingBag, Store, Trash2,
   UtensilsCrossed, X,
 } from 'lucide-react'
-import { Alert, EmptyState, Spinner, StatusBadge, Tabs, formatMoney } from '../../ui/index.jsx'
+import { EmptyState, Spinner, StatusBadge, Tabs, formatMoney, toast } from '../../ui/index.jsx'
 
 const formatDateInput = date => {
   const year = date.getFullYear()
@@ -29,13 +29,13 @@ export default function HotelDetails(){
   const hotelFromState = location.state?.hotel
   const [hotel, setHotel] = useState(hotelFromState || { hotel_id: Number(hotelId) })
   const [tab, setTab] = useState(location.state?.tab === 'rooms' ? 'rooms' : 'foods')
-  // One-time message passed in by the previous page (e.g. after cancelling a booking)
-  const [message, setMessage] = useState(location.state?.message || '')
   const navigate = useNavigate()
 
   useEffect(()=>{
-    // Drop the message from history so it doesn't reappear on refresh
+    // One-time message passed in by the previous page (e.g. after cancelling a booking).
+    // Drop it from history so it doesn't reappear on refresh.
     if (location.state?.message) {
+      toast(location.state.message, { tone: 'success' })
       navigate(location.pathname, { replace: true, state: { ...location.state, message: undefined } })
     }
   },[])
@@ -58,8 +58,6 @@ export default function HotelDetails(){
         <ArrowLeft size={16} className="transition-transform group-hover:-translate-x-1" />
         Back to hotels
       </Link>
-
-      {message && <Alert tone="error" onDismiss={()=>setMessage('')}>{message}</Alert>}
 
       {/* Header */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-700 via-brand-800 to-brand-950 p-6 text-white shadow-xl shadow-brand-900/20 sm:p-8">
@@ -115,7 +113,6 @@ function Foods({ hotel }){
   const [cartOpen, setCartOpen] = useState(false)
   const [pickup_method, setPickup] = useState('pickup')
   const [ordering, setOrdering] = useState(false)
-  const [error, setError] = useState('')
   const user_id = sessionStorage.getItem('user_id')
   const navigate = useNavigate()
 
@@ -160,7 +157,6 @@ function Foods({ hotel }){
 
   const order = async()=>{
     setOrdering(true)
-    setError('')
     try {
       const items = cart.map(c=>({ food_id: c.food_id, quantity: c.qty }))
       const { data } = await axios.post(
@@ -170,7 +166,7 @@ function Foods({ hotel }){
       setCart([])
       navigate(`/customer/order/${data.order_id}`)
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Failed to place the order.')
+      toast(requestError.response?.data?.error || 'Failed to place the order.', { tone: 'error' })
     } finally {
       setOrdering(false)
     }
@@ -237,7 +233,7 @@ function Foods({ hotel }){
           </div>
 
           <button
-            onClick={()=>{ setError(''); setCartOpen(true) }}
+            onClick={()=>setCartOpen(true)}
             disabled={!cart.length}
             className="btn btn-gold"
           >
@@ -358,7 +354,6 @@ function Foods({ hotel }){
                 </div>
               </div>
 
-              {error && <Alert tone="error" onDismiss={()=>setError('')}>{error}</Alert>}
             </div>
 
             <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-6 py-4">
@@ -407,6 +402,11 @@ function Rooms({ hotel }){
   const today = formatDateInput(new Date())
   const datesAreValid = Boolean(dates.in && dates.out && dates.out > dates.in)
 
+  const fail = message => {
+    setError(message)
+    toast(message, { tone: 'error' })
+  }
+
   const changeDate = (type, value) => {
     setDates(current => {
       if (type === 'in') {
@@ -425,7 +425,7 @@ function Rooms({ hotel }){
 
   const fetchRooms = async()=>{
     if (!datesAreValid) {
-      setError('Check-out must be after check-in.')
+      fail('Check-out must be after check-in.')
       return
     }
 
@@ -444,7 +444,7 @@ function Rooms({ hotel }){
       setSearched(true)
     } catch (requestError) {
       setRooms([])
-      setError(requestError.response?.data?.error || 'Failed to check room availability.')
+      fail(requestError.response?.data?.error || 'Failed to check room availability.')
     } finally {
       setLoading(false)
     }
@@ -452,7 +452,7 @@ function Rooms({ hotel }){
 
   const book = async(room_id)=>{
     if (!datesAreValid) {
-      setError('Check-out must be after check-in.')
+      fail('Check-out must be after check-in.')
       return
     }
 
@@ -465,7 +465,7 @@ function Rooms({ hotel }){
       )
       window.location.href = `/customer/booking/${data.booking_id}`
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Failed to book the room.')
+      fail(requestError.response?.data?.error || 'Failed to book the room.')
       if (requestError.response?.status === 409) await fetchRooms()
     } finally {
       setLoading(false)
@@ -505,7 +505,6 @@ function Rooms({ hotel }){
           </button>
         </div>
 
-        {error && <Alert tone="error" className="mt-4">{error}</Alert>}
       </div>
 
       {searched && rooms.length === 0 && !error && (

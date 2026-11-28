@@ -69,6 +69,14 @@
 @keyframes ripple {
   to { transform: scale(1); opacity: 0; }
 }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
 @keyframes shimmer {
   100% { transform: translateX(100%); }
 }
@@ -499,6 +507,24 @@
   .alert-success { color: var(--color-emerald-800); background: var(--color-emerald-50); border-color: var(--color-emerald-200); }
   .alert-warning { color: var(--color-amber-800); background: var(--color-amber-50); border-color: var(--color-amber-200); }
   .alert-info { color: var(--color-slate-700); background: #fff; border-color: var(--color-slate-200); }
+
+  /* ---------- Toasts (see ToastHost in src/ui/index.jsx) ---------- */
+  .toast {
+    animation: toast-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+  }
+  .toast-progress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 100%;
+    background: currentColor;
+    opacity: 0.35;
+    transform-origin: left;
+    animation-name: toast-progress;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
 
   /* ---------- Tabs (segmented control, see src/ui/Tabs.jsx) ---------- */
   .tabs {

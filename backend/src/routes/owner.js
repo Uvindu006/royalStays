@@ -87,26 +87,56 @@ router.post('/hotel/:hotelId/photos', async (req, res) => {
 });
 
 // Food CRUD
+// Returns { name, price } when valid, otherwise an error message string
+const parseFood = ({ food_name, price }) => {
+  const name = String(food_name ?? '').trim();
+  const rawPrice = String(price ?? '').trim();
+  const amount = Number(rawPrice);
+  if (!name && !rawPrice) return 'Please enter the food name and price';
+  if (!name) return 'Please enter the food name';
+  if (name.length > 100) return 'Food name must be 100 characters or fewer';
+  if (!rawPrice) return 'Please enter the price';
+  if (!Number.isFinite(amount) || amount < 0) return 'Price must be a number of 0 or more';
+  return { name, price: amount };
+};
+
 router.get('/hotel/:hotelId/foods', async (req, res) => {
   const { hotelId } = req.params;
   const hid = parseInt(hotelId, 10);
   if (!Number.isInteger(hid)) return res.status(400).json({ error: 'Invalid hotelId' });
-  const { rows } = await pool.query('SELECT * FROM food_items WHERE hotel_id=$1 ORDER BY food_id DESC', [hid]);
-  res.json(rows);
+  try {
+    const { rows } = await pool.query('SELECT * FROM food_items WHERE hotel_id=$1 ORDER BY food_id DESC', [hid]);
+    res.json(rows);
+  } catch (e) {
+    console.error('Load foods error:', e);
+    res.status(500).json({ error: 'Failed to load food items' });
+  }
 });
 router.post('/hotel/:hotelId/foods', async (req, res) => {
   const { hotelId } = req.params;
   const hid = parseInt(hotelId, 10);
   if (!Number.isInteger(hid)) return res.status(400).json({ error: 'Invalid hotelId' });
-  const { food_name, price } = req.body;
-  const { rows } = await pool.query('INSERT INTO food_items (hotel_id, food_name, price) VALUES ($1,$2,$3) RETURNING *', [hid, food_name, price]);
-  res.json(rows[0]);
+  const food = parseFood(req.body);
+  if (typeof food === 'string') return res.status(400).json({ error: food });
+  try {
+    const { rows } = await pool.query('INSERT INTO food_items (hotel_id, food_name, price) VALUES ($1,$2,$3) RETURNING *', [hid, food.name, food.price]);
+    res.json(rows[0]);
+  } catch (e) {
+    console.error('Add food error:', e);
+    res.status(500).json({ error: 'Failed to add food item' });
+  }
 });
 router.put('/foods/:foodId', async (req, res) => {
   const { foodId } = req.params;
-  const { food_name, price } = req.body;
-  const { rows } = await pool.query('UPDATE food_items SET food_name=$1, price=$2 WHERE food_id=$3 RETURNING *', [food_name, price, foodId]);
-  res.json(rows[0]);
+  const food = parseFood(req.body);
+  if (typeof food === 'string') return res.status(400).json({ error: food });
+  try {
+    const { rows } = await pool.query('UPDATE food_items SET food_name=$1, price=$2 WHERE food_id=$3 RETURNING *', [food.name, food.price, foodId]);
+    res.json(rows[0]);
+  } catch (e) {
+    console.error('Update food error:', e);
+    res.status(500).json({ error: 'Failed to update food item' });
+  }
 });
 
 // Rooms CRUD + status

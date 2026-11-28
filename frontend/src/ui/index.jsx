@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertCircle, CheckCircle2, Crown, Info, TriangleAlert, X } from 'lucide-react'
 
 export const Logo = ({ light = false }) => (
@@ -98,7 +99,187 @@ export function SectionHeader({ title, description, actions }) {
   )
 }
 
+// Centered dialog, portaled to <body> so animated ancestors can't become its containing block.
+// `className` replaces the default width/alignment, e.g. className="max-w-2xl text-left" for a form dialog.
+export function Modal({ open, onClose, children, className = 'max-w-sm text-center' }) {
+  useEffect(() => {
+    if (!open || !onClose) return
+    const onKey = e => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
+  if (!open) return null
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-brand-950/50 px-4 backdrop-blur-sm animate-fade-in"
+      onClick={() => onClose?.()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={`max-h-[calc(100vh-2rem)] w-full space-y-5 overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl animate-scale-in ${className}`}
+        onClick={e => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>,
+    document.body
+  )
+}
+
 const alertIcons = { error: AlertCircle, success: CheckCircle2, warning: TriangleAlert, info: Info }
+
+// ---- Toasts: short feedback that slides in at the top and disappears on its own ----
+// Usage: toast('Room updated.', { tone: 'success' })   // tone: info | success | warning | error
+const TOAST_DURATION = 5000
+let pushToast = null
+const toastQueue = []
+let toastSeq = 0
+
+export function toast(message, { tone = 'info', duration = TOAST_DURATION } = {}) {
+  if (!message) return
+  const entry = { id: ++toastSeq, message, tone, duration }
+  if (pushToast) pushToast(entry)
+  else toastQueue.push(entry)
+}
+
+function ToastItem({ item, onClose }) {
+  const [paused, setPaused] = useState(false)
+  const remaining = useRef(item.duration)
+  const startedAt = useRef(0)
+
+  useEffect(() => {
+    if (paused) return
+    startedAt.current = Date.now()
+    const timer = setTimeout(onClose, remaining.current)
+    return () => {
+      clearTimeout(timer)
+      remaining.current -= Date.now() - startedAt.current
+    }
+  }, [paused, onClose])
+
+  const Icon = alertIcons[item.tone] || Info
+  return (
+    <div
+      role={item.tone === 'error' ? 'alert' : 'status'}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      className={`alert alert-${item.tone} toast pointer-events-auto relative w-full overflow-hidden shadow-lg shadow-slate-900/10`}
+    >
+      <Icon />
+      <div className="flex-1">{item.message}</div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Dismiss"
+        className="-m-1 rounded-md p-1 opacity-60 transition hover:bg-black/5 hover:opacity-100"
+      >
+        <X size={16} />
+      </button>
+      <span
+        className="toast-progress"
+        style={{ animationDuration: `${item.duration}ms`, animationPlayState: paused ? 'paused' : 'running' }}
+        aria-hidden="true"
+      />
+    </div>
+  )
+}
+
+// Mount once near the root of the app.
+export function ToastHost() {
+  const [toasts, setToasts] = useState([])
+
+  useEffect(() => {
+    pushToast = entry => setToasts(ts => [...ts.filter(t => t.message !== entry.message), entry].slice(-4))
+    if (toastQueue.length) toastQueue.splice(0).forEach(pushToast)
+    return () => { pushToast = null }
+  }, [])
+
+  const closers = useRef({})
+  const closerFor = id => (closers.current[id] ||= () => {
+    delete closers.current[id]
+    setToasts(ts => ts.filter(t => t.id !== id))
+  })
+
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] mx-auto flex w-full max-w-md flex-col gap-2 px-4">
+      {toasts.map(t => <ToastItem key={t.id} item={t} onClose={closerFor(t.id)} />)}
+    </div>,
+    document.body
+  )
+}
+
+// ---- In-app popup messages (replacement for window.alert / window.confirm) ----
+// Usage: showAlert('Saved!', { tone: 'success' })
+//        if (!(await showConfirm('Delete this?', { tone: 'error', confirmText: 'Delete' }))) return
+const popupStyles = {
+  info: { ring: 'bg-brand-50 text-brand-600 ring-brand-50/50', title: 'Notice', btn: 'btn-primary' },
+  success: { ring: 'bg-emerald-50 text-emerald-600 ring-emerald-50/50', title: 'Success', btn: 'btn-success' },
+  warning: { ring: 'bg-amber-50 text-amber-600 ring-amber-50/50', title: 'Heads up', btn: 'btn-primary' },
+  error: { ring: 'bg-rose-50 text-rose-600 ring-rose-50/50', title: 'Something went wrong', btn: 'btn-danger' },
+}
+
+let pushPopup = null
+const popupQueue = []
+
+function openPopup(popup) {
+  return new Promise(resolve => {
+    const entry = { ...popup, resolve }
+    if (pushPopup) pushPopup(entry)
+    else popupQueue.push(entry)
+  })
+}
+
+export function showAlert(message, { tone = 'info', title } = {}) {
+  return openPopup({ kind: 'alert', message, tone, title })
+}
+
+export function showConfirm(message, { tone = 'warning', title = 'Are you sure?', confirmText = 'Confirm', cancelText = 'Cancel' } = {}) {
+  return openPopup({ kind: 'confirm', message, tone, title, confirmText, cancelText })
+}
+
+// Mount once near the root of the app.
+export function PopupHost() {
+  const [queue, setQueue] = useState([])
+
+  useEffect(() => {
+    pushPopup = entry => setQueue(q => [...q, entry])
+    if (popupQueue.length) setQueue(q => [...q, ...popupQueue.splice(0)])
+    return () => { pushPopup = null }
+  }, [])
+
+  const current = queue[0]
+  if (!current) return null
+
+  const close = result => {
+    current.resolve(result)
+    setQueue(q => q.slice(1))
+  }
+  const style = popupStyles[current.tone] || popupStyles.info
+  const Icon = alertIcons[current.tone] || Info
+  const isConfirm = current.kind === 'confirm'
+
+  return (
+    <Modal open onClose={() => close(false)}>
+      <div className={`mx-auto grid h-14 w-14 place-items-center rounded-full ring-8 ${style.ring}`}>
+        <Icon size={28} />
+      </div>
+      <div>
+        <h4 className="text-lg font-bold">{current.title || style.title}</h4>
+        <p className="mt-2 text-sm text-slate-600 whitespace-pre-line">{current.message}</p>
+      </div>
+      {isConfirm ? (
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="btn btn-secondary" onClick={() => close(false)}>{current.cancelText}</button>
+          <button type="button" className={`btn ${style.btn}`} onClick={() => close(true)} autoFocus>{current.confirmText}</button>
+        </div>
+      ) : (
+        <button type="button" className={`btn ${style.btn} btn-block`} onClick={() => close(true)} autoFocus>OK</button>
+      )}
+    </Modal>
+  )
+}
 
 export function Alert({ tone = 'info', children, onDismiss, className = '' }) {
   const Icon = alertIcons[tone]

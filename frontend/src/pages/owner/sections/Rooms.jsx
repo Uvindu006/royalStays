@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { BedDouble, ChevronDown, Lock, Plus, Save, Search, X } from 'lucide-react'
-import { Alert, EmptyState, SectionHeader, Spinner, StatusBadge, formatMoney } from '../../../ui/index.jsx'
+import { EmptyState, Modal, SectionHeader, Spinner, StatusBadge, formatMoney, showAlert, toast } from '../../../ui/index.jsx'
 
 const bedTypes = ['single', 'double', 'twin', 'queen', 'king']
 
@@ -14,8 +14,6 @@ export default function Rooms(){
   const [showForm, setShowForm] = useState(false)
   const [formMode, setFormMode] = useState('range') // 'single' | 'range'
   const [form, setForm] = useState({ from:'', to:'', bed_type:'single', price:'', status:'available', room_number:'' })
-  const [saveError, setSaveError] = useState('')
-  const [saveMessage, setSaveMessage] = useState('')
   const [savingId, setSavingId] = useState(null)
   const [checkIn, setCheckIn] = useState('')
   const [checkOut, setCheckOut] = useState('')
@@ -60,7 +58,7 @@ export default function Rooms(){
       return
     }
     if (!r.edit_check_in || !r.edit_check_out) {
-      alert('Please pick the check-in and check-out dates first.')
+      showAlert('Please pick the check-in and check-out dates first.', { tone: 'warning' })
       return
     }
     updateRoom(r.room_id, { edit_status: value, availability_edited: true })
@@ -78,56 +76,77 @@ export default function Rooms(){
     }
     if (payload.status && payload.status !== 'available') {
       if (!payload.current_check_in || !payload.current_check_out) {
-        setSaveMessage('')
-        setSaveError('Please pick the check-in and check-out dates first.')
+        toast('Please pick the check-in and check-out dates first.', { tone: 'warning' })
         return
       }
       if (payload.current_check_out <= payload.current_check_in) {
-        setSaveMessage('')
-        setSaveError('Check-out date must be after the check-in date.')
+        toast('Check-out date must be after the check-in date.', { tone: 'warning' })
         return
       }
     }
     setSavingId(r.room_id)
     try {
-      setSaveError('')
-      setSaveMessage('')
       const { data } = await axios.put(`http://localhost:4000/api/owner/rooms/${r.room_id}`, payload)
-      setSaveMessage(data.pending_room_number != null ? 'Room changes saved. They will apply when this room is available.' : 'Room updated.')
+      warnedRooms.current.delete(r.room_id)
+      toast(data.pending_room_number != null ? 'Room changes saved. They will apply when this room is available.' : 'Room updated.', { tone: 'success' })
       await load()
     } catch (error) {
-      setSaveError(error.response?.data?.error || 'Failed to save room')
-      setSaveMessage('')
+      toast(error.response?.data?.error || 'Failed to save room', { tone: 'error' })
       await load()
     } finally {
       setSavingId(null)
     }
   }
 
-  const bulkAdd = async()=>{
+  const bulkAdd = async(e)=>{
+    e?.preventDefault()
+    let from, to
+    if(formMode==='single'){
+      from = to = parseInt(form.room_number || '0', 10)
+      if(!Number.isInteger(from) || from<=0){
+        toast('Please enter a valid room number.', { tone: 'warning' })
+        return
+      }
+    } else {
+      from = parseInt(form.from || '0', 10)
+      to = parseInt(form.to || '0', 10)
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from <= 0 || to < from) {
+        toast('Please enter a valid room number range (from must be 1 or more, and not greater than to).', { tone: 'warning' })
+        return
+      }
+    }
     setAdding(true)
     try{
-      if(formMode==='single'){
-        const num = parseInt(form.room_number || '0', 10)
-        if(!Number.isInteger(num) || num<=0) return
-        await axios.post(`http://localhost:4000/api/owner/hotel/${hotelId}/rooms/bulk`, {
-          from: num, to: num, bed_type: form.bed_type, price: Number(form.price || 0), status: form.status
-        })
-        alert(`Added room ${num}.`)
-      } else {
-        const from = parseInt(form.from || '0', 10)
-        const to = parseInt(form.to || '0', 10)
-        if (!Number.isInteger(from) || !Number.isInteger(to) || from <= 0 || to < from) return
-        await axios.post(`http://localhost:4000/api/owner/hotel/${hotelId}/rooms/bulk`, {
-          from, to, bed_type: form.bed_type, price: Number(form.price || 0), status: form.status
-        })
-        alert(`Added rooms ${from}-${to}.`)
-      }
+      await axios.post(`http://localhost:4000/api/owner/hotel/${hotelId}/rooms/bulk`, {
+        from, to, bed_type: form.bed_type, price: Number(form.price || 0), status: form.status
+      })
+      toast(from === to ? `Added room ${from}.` : `Added rooms ${from}-${to}.`, { tone: 'success' })
       await load()
       setShowForm(false)
       setForm({ from:'', to:'', bed_type:'single', price:'', status:'available', room_number:'' })
+    }catch(error){
+      toast(error.response?.data?.error || 'Failed to add rooms', { tone: 'error' })
     }finally{
       setAdding(false)
+    }
+  }
+
+  const closeForm = () => { if (!adding) setShowForm(false) }
+
+  // Rooms whose "changes are scheduled" toast was already shown in this edit session
+  const warnedRooms = useRef(new Set())
+
+  const toggleRoom = (r, open) => {
+    setOpenId(open ? null : r.room_id)
+    warnedRooms.current.delete(r.room_id)
+  }
+
+  // Booked rooms keep their current details until free, so explain that when the owner starts editing them
+  const editDetail = (r, field, value) => {
+    updateRoom(r.room_id, { [field]: value })
+    if (r.booking_locked && !warnedRooms.current.has(r.room_id)) {
+      warnedRooms.current.add(r.room_id)
+      toast(`Room ${r.room_number} is booked, so changes to room number, bed type and price will apply when it becomes available. Current details stay ${r.room_number}, ${r.bed_type}, Rs. ${r.price} until then.`, { tone: 'warning' })
     }
   }
 
@@ -156,12 +175,8 @@ export default function Rooms(){
         title="Rooms"
         description="Check availability for a period, edit room details or add new rooms."
         actions={
-          <button
-            className={`btn ${showForm ? 'btn-secondary' : 'btn-primary'}`}
-            onClick={()=>setShowForm(!showForm)}
-            disabled={adding}
-          >
-            {showForm ? <><X size={16} /> Close</> : <><Plus size={16} /> Add Rooms</>}
+          <button className="btn btn-primary" onClick={()=>setShowForm(true)}>
+            <Plus size={16} /> Add Rooms
           </button>
         }
       />
@@ -179,27 +194,31 @@ export default function Rooms(){
         <button className="btn btn-secondary" onClick={check}><Search size={16} /> Check</button>
       </div>
 
-      {saveError && <Alert tone="error" onDismiss={()=>setSaveError('')}>{saveError}</Alert>}
-      {saveMessage && <Alert tone="success" onDismiss={()=>setSaveMessage('')}>{saveMessage}</Alert>}
-
-      {showForm && (
-        <div className="card space-y-5 border-brand-200 p-5 ring-4 ring-brand-50 animate-slide-down">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h4 className="font-semibold">New rooms</h4>
-            <div className="tabs" role="radiogroup">
-              {[['single', 'One room'], ['range', 'More rooms']].map(([value, label]) => (
-                <label
-                  key={value}
-                  className={`tab rounded-[0.625rem] px-3 py-1.5 text-[13px] ${formMode===value ? 'bg-white text-brand-700 shadow-sm' : ''}`}
-                >
-                  <input type="radio" name="mode" value={value} checked={formMode===value} onChange={()=>setFormMode(value)} className="sr-only" />
-                  {label}
-                </label>
-              ))}
+      <Modal open={showForm} onClose={closeForm} className="max-w-2xl text-left">
+        <form onSubmit={bulkAdd} className="space-y-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-semibold text-slate-900">Add rooms</h3>
+              <p className="text-sm text-slate-500">Create one room, or a range of rooms with the same details.</p>
             </div>
+            <button type="button" className="rounded-full p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600" onClick={closeForm} disabled={adding} aria-label="Close">
+              <X size={18} />
+            </button>
           </div>
 
-          <div key={formMode} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 animate-fade-in">
+          <div className="tabs" role="radiogroup">
+            {[['single', 'One room'], ['range', 'More rooms']].map(([value, label]) => (
+              <label
+                key={value}
+                className={`tab rounded-[0.625rem] px-3 py-1.5 text-[13px] ${formMode===value ? 'bg-white text-brand-700 shadow-sm' : ''}`}
+              >
+                <input type="radio" name="mode" value={value} checked={formMode===value} onChange={()=>setFormMode(value)} className="sr-only" />
+                {label}
+              </label>
+            ))}
+          </div>
+
+          <div key={formMode} className="grid gap-4 sm:grid-cols-2 animate-fade-in">
             {formMode==='single' ? (
               <div>
                 <label className="label">Room number</label>
@@ -230,20 +249,20 @@ export default function Rooms(){
             <div>
               <label className="label">Availability</label>
               <select className="input" value={form.status} onChange={e=>setForm({...form, status:e.target.value})}>
-                <option>available</option>
-                <option>booked</option>
-                <option>occupied</option>
-                <option>cleaning</option>
+                <option value="available">Available</option>
+                <option value="booked">Booked</option>
+                <option value="cleaning">Cleaning</option>
               </select>
             </div>
           </div>
-          <div className="flex justify-end">
-            <button className="btn btn-primary" onClick={bulkAdd} disabled={adding}>
-              {adding ? <Spinner /> : <Plus size={16} />} Create Rooms
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn btn-secondary" onClick={closeForm} disabled={adding}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={adding}>
+              {adding ? <Spinner /> : <Plus size={16} />} {formMode === 'single' ? 'Create Room' : 'Create Rooms'}
             </button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
 
       {loaded && rooms.length === 0 && (
         <EmptyState icon={BedDouble} title="No rooms yet" text="Use “Add Rooms” to create your first rooms." />
@@ -257,7 +276,7 @@ export default function Rooms(){
               <button
                 aria-expanded={open}
                 className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-slate-50 active:bg-slate-100"
-                onClick={()=>setOpenId(open?null:r.room_id)}
+                onClick={()=>toggleRoom(r, open)}
               >
                 <span className="flex items-center gap-3">
                   <span className="icon-tile h-10 w-10"><BedDouble size={18} /></span>
@@ -277,20 +296,17 @@ export default function Rooms(){
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div>
                       <label className="label">Room Number</label>
-                      <input className="input" value={r.edit_room_number ?? ''} onChange={e=>setRooms(rooms.map(x=>x.room_id===r.room_id?{...x, edit_room_number:e.target.value}:x))} />
+                      <input className="input" value={r.edit_room_number ?? ''} onChange={e=>editDetail(r, 'edit_room_number', e.target.value)} />
                     </div>
                     <div>
                       <label className="label">Bed Type</label>
-                      <input className="input" value={r.edit_bed_type ?? ''} onChange={e=>setRooms(rooms.map(x=>x.room_id===r.room_id?{...x, edit_bed_type:e.target.value}:x))} />
+                      <input className="input" value={r.edit_bed_type ?? ''} onChange={e=>editDetail(r, 'edit_bed_type', e.target.value)} />
                     </div>
                     <div>
                       <label className="label">Price</label>
-                      <input className="input" value={r.edit_price ?? ''} onChange={e=>setRooms(rooms.map(x=>x.room_id===r.room_id?{...x, edit_price:e.target.value}:x))} />
+                      <input className="input" value={r.edit_price ?? ''} onChange={e=>editDetail(r, 'edit_price', e.target.value)} />
                     </div>
                   </div>
-                  {r.pending_room_number !== null && r.pending_room_number !== undefined && (
-                    <Alert tone="warning">Changes to room number, bed type and price are scheduled for when this room becomes available. Current details remain {r.room_number}, {r.bed_type}, Rs. {r.price}.</Alert>
-                  )}
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div>
                       <label className="label">Check-in</label>
@@ -303,11 +319,12 @@ export default function Rooms(){
                     <div>
                       <label className="label">Availability</label>
                       <select disabled={r.booking_locked} className="input" value={r.booking_locked ? (r.status || 'available') : r.edit_status} onChange={e=>pickStatus(r, e.target.value)}>
-                        <option>available</option>
-                        <option>pending</option>
-                        <option>booked</option>
-                        <option>occupied</option>
-                        <option>cleaning</option>
+                        <option value="available">Available</option>
+                        <option value="pending">Pending</option>
+                        <option value="booked">Booked</option>
+                        {/* Kept only so rooms already saved as occupied still display correctly */}
+                        {r.status === 'occupied' && <option value="occupied" disabled>Occupied</option>}
+                        <option value="cleaning">Cleaning</option>
                       </select>
                     </div>
                   </div>

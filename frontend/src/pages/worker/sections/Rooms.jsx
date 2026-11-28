@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { BedDouble, CalendarCheck, ChevronDown, Save, Search } from 'lucide-react'
-import { Alert, EmptyState, SectionHeader, Spinner, StatusBadge, formatMoney } from '../../../ui/index.jsx'
+import { Alert, EmptyState, SectionHeader, Spinner, StatusBadge, formatMoney, showAlert } from '../../../ui/index.jsx'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState([])
@@ -50,11 +50,11 @@ export default function Rooms() {
     // Any status other than 'available' needs a period picked at the top
     if (status !== 'available') {
       if (!hasDates()) {
-        alert('Select check-in and check-out dates at the top.')
+        showAlert('Select check-in and check-out dates at the top.', { tone: 'warning' })
         return
       }
       if (checkOut <= checkIn) {
-        alert('Check-out date must be after check-in date.')
+        showAlert('Check-out date must be after check-in date.', { tone: 'warning' })
         return
       }
       payload.current_check_in = checkIn
@@ -74,7 +74,7 @@ export default function Rooms() {
       } : x))
       setDrafts(({ [r.room_id]: _, ...rest }) => rest)
     } catch (error) {
-      alert(error.response?.data?.error || 'Failed to update availability.')
+      showAlert(error.response?.data?.error || 'Failed to update availability.', { tone: 'error' })
     } finally {
       setSavingRoomId(null)
     }
@@ -114,7 +114,7 @@ export default function Rooms() {
   const bookRoom = async (room) => {
     if (!hotelId || bookingRoomId !== null) return
     if (room.status !== 'pending' && (!checkIn || !checkOut)) {
-      alert('Select check-in and check-out dates at the top.')
+      showAlert('Select check-in and check-out dates at the top.', { tone: 'warning' })
       return
     }
 
@@ -132,7 +132,7 @@ export default function Rooms() {
       const { data } = await axios.get(`http://localhost:4000/api/worker/hotel/${hotelId}/rooms`)
       setRooms(data)
     } catch (error) {
-      alert(error.response?.data?.error || 'Failed to book room. Please check dates and availability.')
+      showAlert(error.response?.data?.error || 'Failed to book room. Please check dates and availability.', { tone: 'error' })
     } finally {
       setBookingRoomId(null)
     }
@@ -222,11 +222,11 @@ export default function Rooms() {
                         setDrafts(d => ({ ...d, [r.room_id]: e.target.value }))
                       }
                     >
-                      <option>available</option>
+                      <option value="available">Available</option>
                       {/* Booked/pending come only from real bookings (Book button or customers); shown so those rooms display correctly */}
-                      {r.status === 'booked' && <option disabled>booked</option>}
-                      <option disabled>pending</option>
-                      <option disabled={!hasDates()}>cleaning</option>
+                      {r.status === 'booked' && <option value="booked" disabled>Booked</option>}
+                      <option value="pending" disabled>Pending</option>
+                      <option value="cleaning" disabled={!hasDates()}>Cleaning</option>
                     </select>
                     {!hasDates() && r.status !== 'pending' && r.status !== 'booked' && (
                       <p className="mt-1.5 text-xs text-slate-500">

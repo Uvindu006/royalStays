@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import axios from 'axios'
 import { BedDouble, CalendarDays, Check, CircleDollarSign, Receipt, UtensilsCrossed } from 'lucide-react'
-import { EmptyState, SectionHeader, Spinner, StatusBadge, Tabs, formatMoney } from '../../../ui/index.jsx'
+import { EmptyState, SectionHeader, Spinner, StatusBadge, Tabs, formatMoney, showAlert } from '../../../ui/index.jsx'
 
 function aggregateItems(items) {
   const grouped = new Map()
@@ -89,7 +89,7 @@ export default function Payments() {
       await confirmPay.action()
       setConfirmPay(null)
     } catch (error) {
-      alert(error.response?.data?.error || 'Failed to mark as paid.')
+      showAlert(error.response?.data?.error || 'Failed to mark as paid.', { tone: 'error' })
     } finally {
       setPaying(false)
     }

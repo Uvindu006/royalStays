@@ -5,6 +5,7 @@ import axios from 'axios'
 import App from './pages/App.jsx'
 import { AuthProvider } from './auth.jsx'
 import { installRipple } from './ui/ripple.js'
+import { PopupHost, ToastHost } from './ui/index.jsx'
 import './index.css'
 
 installRipple()
@@ -35,6 +36,8 @@ createRoot(document.getElementById('root')).render(
   <BrowserRouter>
     <AuthProvider>
       <App />
+      <PopupHost />
+      <ToastHost />
     </AuthProvider>
   </BrowserRouter>
 )

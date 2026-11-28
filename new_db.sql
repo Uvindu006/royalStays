@@ -76,6 +76,16 @@ CREATE TABLE auth_sessions (
     expires_at TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE password_resets (
+    token_hash CHAR(64) PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    code_hash  CHAR(64) NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX password_resets_user_idx ON password_resets(user_id);
+
 CREATE TABLE hotels (
     hotel_id   SERIAL PRIMARY KEY,
     owner_id   INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,

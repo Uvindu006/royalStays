@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { Briefcase, Building2, CalendarClock, Clock, Send, Wallet } from 'lucide-react'
-import { EmptyState, SectionHeader, Spinner } from '../../../ui/index.jsx'
+import { EmptyState, SectionHeader, Spinner, toast } from '../../../ui/index.jsx'
 
 export default function Vacancies({ hasHotel = false }) {
   const [vacancies, setVacancies] = useState([])
@@ -30,7 +30,7 @@ export default function Vacancies({ hasHotel = false }) {
     try {
       await axios.post(`http://localhost:4000/api/worker/vacancies/${id}/apply`, app)
       setApp({ applicant_name: '', email: '', contact: '', preferred_shifts: '' })
-      alert('Applied! Owner will contact you.')
+      toast('Applied! Owner will contact you.', { tone: 'success' })
     } finally {
       setApplyingId(null)
     }

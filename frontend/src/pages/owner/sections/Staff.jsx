@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { Mail, UserPlus, Users } from 'lucide-react'
-import { Alert, EmptyState, SectionHeader } from '../../../ui/index.jsx'
+import { EmptyState, SectionHeader, toast } from '../../../ui/index.jsx'
 
 export default function Staff(){
   const hotelId = sessionStorage.getItem('hotel_id')
@@ -10,8 +10,6 @@ export default function Staff(){
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('Chef')
   const [salary, setSalary] = useState('')
-  const [msg, setMsg] = useState('')
-  const [msgTone, setMsgTone] = useState('success')
 
   const load = async ()=>{
     try {
@@ -26,13 +24,11 @@ export default function Staff(){
   const add = async()=>{
     try{
       await axios.post(`http://localhost:4000/api/owner/hotel/${hotelId}/workers`, { email, role, salary })
-      setMsgTone('success')
-      setMsg('Worker account created')
+      toast('Worker account created', { tone: 'success' })
       setEmail(''); setRole('Chef'); setSalary('');
       load()
     }catch(err){
-      setMsgTone('error')
-      setMsg(err.response?.data?.error || 'Failed to create worker')
+      toast(err.response?.data?.error || 'Failed to create worker', { tone: 'error' })
     }
   }
 
@@ -58,8 +54,6 @@ export default function Staff(){
         </div>
         <button type="submit" className="btn btn-primary"><UserPlus size={16} /> Create</button>
       </form>
-
-      {msg && <Alert tone={msgTone} onDismiss={()=>setMsg('')}>{msg}</Alert>}
 
       {loaded && workers.length === 0 && (
         <EmptyState icon={Users} title="No staff yet" text="Workers you add will show up here." />

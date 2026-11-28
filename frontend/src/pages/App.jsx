@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx'
 import { Logo, PageLoader, Spinner } from '../ui/index.jsx'
 import Register from './Register.jsx'
 import Login from './Login.jsx'
+import ResetPassword from './ResetPassword.jsx'
 import OwnerHotelDetails from './OwnerHotelDetails.jsx'
 import OwnerDashboard from './owner/OwnerDashboard.jsx'
 import WorkerDashboard from './worker/WorkerDashboard.jsx'
@@ -86,7 +87,7 @@ const Header = () => {
                 </div>
               </div>
               <span className="hidden h-8 w-px bg-slate-200 sm:block" />
-              <button className="btn btn-secondary btn-sm" onClick={handleLogout} disabled={signingOut}>
+              <button className="btn btn-danger btn-sm" onClick={handleLogout} disabled={signingOut}>
                 {signingOut ? <Spinner /> : <LogOut size={15} />}
                 Logout
               </button>
@@ -101,7 +102,7 @@ const Header = () => {
 export default function App(){
   const location = useLocation()
   const { user, loading } = useAuth()
-  const hideHeader = location.pathname === '/login' || location.pathname === '/register'
+  const hideHeader = ['/login', '/register', '/reset-password'].includes(location.pathname)
 
   if (loading) {
     return (
@@ -129,6 +130,7 @@ export default function App(){
           <Route path="/" element={<Navigate to={user ? dashboardForRole(user.role) : '/login'} replace />} />
           <Route path="/register" element={publicPage(<Register />)} />
           <Route path="/login" element={publicPage(<Login />)} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/owner/hotel-details" element={<RequireRole role="owner"><OwnerHotelDetails /></RequireRole>} />
           <Route path="/owner" element={<RequireRole role="owner"><OwnerDashboard /></RequireRole>} />
           <Route path="/worker" element={<RequireRole role="worker"><WorkerDashboard /></RequireRole>} />

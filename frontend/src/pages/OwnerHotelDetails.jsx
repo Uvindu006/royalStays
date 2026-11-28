@@ -2,7 +2,7 @@ import { useState } from 'react'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Building2 } from 'lucide-react'
-import { Alert, Spinner } from '../ui/index.jsx'
+import { Spinner, toast } from '../ui/index.jsx'
 
 export default function OwnerHotelDetails(){
   const [name, setName] = useState('')
@@ -11,7 +11,6 @@ export default function OwnerHotelDetails(){
   const [contact, setContact] = useState('')
   const [opening_hours, setOpeningHours] = useState('')
   const [policies, setPolicies] = useState('')
-  const [message, setMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const navigate = useNavigate()
 
@@ -23,7 +22,7 @@ export default function OwnerHotelDetails(){
       sessionStorage.setItem('hotel_id', data.hotel_id)
       navigate('/owner', { replace: true })
     }catch(err){
-      setMessage(err.response?.data?.error || err.message)
+      toast(err.response?.data?.error || err.message, { tone: 'error' })
       setSubmitting(false)
     }
   }
@@ -64,7 +63,6 @@ export default function OwnerHotelDetails(){
           <label className="label" htmlFor="hotel-policies">Policies</label>
           <textarea id="hotel-policies" className="input min-h-24" placeholder="Check-in from 2 PM, check-out by 11 AM…" value={policies} onChange={e=>setPolicies(e.target.value)} />
         </div>
-        {message && <Alert tone="error" className="sm:col-span-2">{message}</Alert>}
         <button className="btn btn-primary btn-lg btn-block group sm:col-span-2" type="submit" disabled={submitting}>
           {submitting ? <><Spinner /> Saving…</> : (
             <>Save & Continue <ArrowRight size={17} className="transition-transform group-hover:translate-x-1" /></>

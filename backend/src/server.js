@@ -8,6 +8,8 @@ import customerRoutes from './routes/customer.js';
 import { pool } from './services/db.js';
 import { initializeRoomTerms } from './services/roomTerms.js';
 import { authMiddleware, initializeAuthSessions } from './services/authMiddleware.js';
+import { initializePasswordResets } from './services/passwordReset.js';
+import { mailConfigured } from './services/mailer.js';
 
 dotenv.config();
 
@@ -47,5 +49,9 @@ app.use('/api/customer', authMiddleware(['customer']), customerRoutes);
 
 const PORT = process.env.PORT || 4000;
 await initializeAuthSessions();
+await initializePasswordResets();
 await initializeRoomTerms();
+if (!mailConfigured) {
+  console.warn('SMTP not configured: password reset emails will be printed to this console instead of sent.');
+}
 app.listen(PORT, () => console.log(`Backend listening on ${PORT}`));
